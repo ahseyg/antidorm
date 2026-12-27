@@ -1,0 +1,10 @@
+name: Idea
+description: A new command, option or behavior
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: Describe the situation, not only the command.
+    validations:
+      required: true
