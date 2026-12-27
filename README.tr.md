@@ -2,7 +2,7 @@
 
 # antidorm
 
-[![CI](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml/badge.svg)](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml) [English](README.md)
+[![CI](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml/badge.svg)](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml) · [English](README.md) · **Türkçe**
 
 Uzun süren bir iş varken bilgisayarını uyanık tutan komut satırı aracı. `antidorm 2h` yazarsın; bilgisayar iki saat boyunca kendiliğinden uyumaz, sonra normal uyku ayarların yeniden geçerli olur.
 
