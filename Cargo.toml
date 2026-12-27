@@ -1,0 +1,38 @@
+[package]
+name = "antidorm"
+version = "0.1.1"
+edition = "2021"
+description = "Small cross-platform CLI that keeps your computer awake"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/ahseyg/antidorm"
+readme = "README.md"
+keywords = ["cli", "power", "awake", "caffeinate", "sleep"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "antidorm"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.189"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

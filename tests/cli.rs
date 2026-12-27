@@ -1,0 +1,459 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn bin_path() -> &'static str {
+    env!("CARGO_BIN_EXE_antidorm")
+}
+
+struct TestEnv {
+    state_dir: PathBuf,
+    instance: String,
+}
+
+impl TestEnv {
+    fn new(label: &str) -> Self {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let instance = format!("it-{}-{}-{}", pid, n, label);
+        let state_dir = std::env::temp_dir().join(format!("antidorm-{}", instance));
+        let _ = fs::remove_dir_all(&state_dir);
+        fs::create_dir_all(&state_dir).expect("create isolated state dir");
+        Self {
+            state_dir,
+            instance,
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(bin_path())
+            .args(args)
+            .env("ANTIDORM_STATE_DIR", &self.state_dir)
+            .env("ANTIDORM_INSTANCE", &self.instance)
+            .output()
+            .expect("spawn antidorm binary")
+    }
+
+    fn session_path(&self) -> PathBuf {
+        self.state_dir.join("session.txt")
+    }
+
+    fn read_session(&self) -> HashMap<String, String> {
+        let text = fs::read_to_string(self.session_path()).expect("read session.txt");
+        let mut map = HashMap::new();
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                map.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+        map
+    }
+}
+
+impl Drop for TestEnv {
+    fn drop(&mut self) {
+        let _ = Command::new(bin_path())
+            .args(["off", "-q"])
+            .env("ANTIDORM_STATE_DIR", &self.state_dir)
+            .env("ANTIDORM_INSTANCE", &self.instance)
+            .output();
+        let _ = fs::remove_dir_all(&self.state_dir);
+    }
+}
+
+struct ChildGuard(Child);
+
+impl ChildGuard {
+    fn spawn_blocker() -> Self {
+        #[cfg(windows)]
+        let child = Command::new("findstr")
+            .arg("^")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn blocker child");
+
+        #[cfg(unix)]
+        let child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn blocker child");
+
+        Self(child)
+    }
+
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    fn stop(&mut self) {
+        let _ = self.0.stdin.take();
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn stdout_str(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn stderr_str(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[cfg(windows)]
+fn pid_is_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    };
+
+    let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if !h.is_null() && h != INVALID_HANDLE_VALUE {
+        let alive = unsafe { WaitForSingleObject(h, 0) == WAIT_TIMEOUT };
+        unsafe {
+            CloseHandle(h);
+        }
+        alive
+    } else {
+        unsafe { GetLastError() == ERROR_ACCESS_DENIED }
+    }
+}
+
+#[cfg(unix)]
+fn pid_is_alive(pid: u32) -> bool {
+    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::EPERM) {
+            return false;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(stat) = fs::read_to_string(format!("/proc/{}/stat", pid)) {
+        if let Some(rparen) = stat.rfind(')') {
+            if stat[rparen + 1..].trim_start().starts_with('Z') {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn wait_until(timeout: Duration, mut pred: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if pred() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    pred()
+}
+
+#[test]
+fn help_and_version() {
+    let env = TestEnv::new("helpver");
+    for arg in ["help", "-h", "--help"] {
+        let out = env.run(&[arg]);
+        assert_eq!(out.status.code(), Some(0), "arg={}", arg);
+        assert!(stdout_str(&out).contains("USAGE:"));
+    }
+    for arg in ["version", "-v", "--version"] {
+        let out = env.run(&[arg]);
+        assert_eq!(out.status.code(), Some(0), "arg={}", arg);
+        assert!(stdout_str(&out).contains(concat!("antidorm ", env!("CARGO_PKG_VERSION"))));
+    }
+}
+
+#[test]
+fn start_status_toggle_and_off_twice() {
+    let env = TestEnv::new("toggle");
+
+    let st = env.run(&["status"]);
+    assert_eq!(st.status.code(), Some(0));
+    assert!(stdout_str(&st).contains("Status:        off"));
+
+    // Calling off twice while inactive is a clean no-op.
+    for _ in 0..2 {
+        let off = env.run(&["off"]);
+        assert_eq!(off.status.code(), Some(0));
+        assert!(stdout_str(&off).contains("already off"));
+    }
+
+    // Bare `antidorm` toggles on.
+    let on = env.run(&[]);
+    assert_eq!(on.status.code(), Some(0), "stderr={}", stderr_str(&on));
+    let on_out = stdout_str(&on);
+    assert!(on_out.contains("antidorm is on"), "out={}", on_out);
+    assert!(
+        on_out.contains("Ends: when you run `antidorm off`"),
+        "out={}",
+        on_out
+    );
+    // Short confirmation only; one extra line is allowed on battery.
+    assert!(on_out.lines().count() <= 4, "out={}", on_out);
+
+    let st2 = env.run(&["status"]);
+    assert_eq!(st2.status.code(), Some(0));
+    let st2_out = stdout_str(&st2);
+    assert!(st2_out.contains("Status:        active"));
+    assert!(st2_out.contains("OS request:    held"));
+    assert!(st2_out.contains("Remaining:     until off"));
+
+    // Bare `antidorm` toggles off.
+    let tog_off = env.run(&[]);
+    assert_eq!(tog_off.status.code(), Some(0));
+    assert!(stdout_str(&tog_off).contains("stopped"));
+
+    // Calling `off` again after stopping succeeds cleanly.
+    let off2 = env.run(&["off"]);
+    assert_eq!(off2.status.code(), Some(0));
+    assert!(stdout_str(&off2).contains("already off"));
+}
+
+#[test]
+fn update_never_turns_off_and_flags_only_keeps_deadline() {
+    let env = TestEnv::new("update");
+
+    let start = env.run(&["10m", "-q"]);
+    assert_eq!(
+        start.status.code(),
+        Some(0),
+        "stderr={}",
+        stderr_str(&start)
+    );
+    let s1 = env.read_session();
+    let dl1: u64 = s1["deadline_unix"].parse().expect("deadline1");
+    assert_eq!(s1["display"], "false");
+
+    // Updating with a new duration keeps session active with updated deadline.
+    let upd = env.run(&["20m"]);
+    assert_eq!(upd.status.code(), Some(0), "stderr={}", stderr_str(&upd));
+    assert!(stdout_str(&upd).contains("antidorm is on"));
+    let s2 = env.read_session();
+    let dl2: u64 = s2["deadline_unix"].parse().expect("deadline2");
+    assert!(dl2 > dl1, "expected dl2 ({}) > dl1 ({})", dl2, dl1);
+
+    // Flags-only update changes mode and preserves existing deadline.
+    #[cfg(not(target_os = "linux"))]
+    {
+        let disp = env.run(&["-d"]);
+        assert_eq!(disp.status.code(), Some(0), "stderr={}", stderr_str(&disp));
+        let disp_out = stdout_str(&disp);
+        assert!(disp_out.contains("screen stay on"), "out={}", disp_out);
+        assert!(stdout_str(&env.run(&["status"])).contains("Mode:          system+display"));
+        let s3 = env.read_session();
+        assert_eq!(s3["display"], "true");
+        assert_eq!(s3["deadline_unix"].parse::<u64>().unwrap(), dl2);
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let disp = env.run(&["-d"]);
+        assert_eq!(disp.status.code(), Some(1));
+        assert!(stderr_str(&disp).contains("not supported"));
+        let s3 = env.read_session();
+        assert_eq!(s3["deadline_unix"].parse::<u64>().unwrap(), dl2);
+    }
+
+    // `on` while active replaces with indefinite system-only session (never turns off).
+    let on = env.run(&["on"]);
+    assert_eq!(on.status.code(), Some(0), "stderr={}", stderr_str(&on));
+    let on_out = stdout_str(&on);
+    assert!(on_out.contains("screen may turn off"), "out={}", on_out);
+    assert!(on_out.contains("Ends: when you run `antidorm off`"));
+    let s4 = env.read_session();
+    assert!(!s4.contains_key("deadline_unix"));
+    assert_eq!(s4["display"], "false");
+}
+
+#[test]
+fn expiry_stops_worker() {
+    let env = TestEnv::new("expiry");
+
+    let start = env.run(&["2s", "-q"]);
+    assert_eq!(
+        start.status.code(),
+        Some(0),
+        "stderr={}",
+        stderr_str(&start)
+    );
+    let pid: u32 = env.read_session()["pid"].parse().expect("worker pid");
+    assert!(pid_is_alive(pid));
+
+    let stopped = wait_until(Duration::from_secs(7), || {
+        let st = env.run(&["status"]);
+        stdout_str(&st).contains("Status:        off") && !pid_is_alive(pid)
+    });
+    assert!(stopped, "worker {} did not expire automatically", pid);
+    assert!(!env.session_path().exists());
+}
+
+#[test]
+fn corrupt_session_file_then_off_leaves_no_process() {
+    let env = TestEnv::new("corrupt");
+
+    let start = env.run(&["on", "-q"]);
+    assert_eq!(
+        start.status.code(),
+        Some(0),
+        "stderr={}",
+        stderr_str(&start)
+    );
+    let pid: u32 = env.read_session()["pid"].parse().expect("worker pid");
+    assert!(pid_is_alive(pid));
+
+    fs::write(env.session_path(), "corrupt garbage\nnot=valid\n").expect("corrupt session.txt");
+
+    let st = env.run(&["status"]);
+    assert_eq!(st.status.code(), Some(0));
+    let st_out = stdout_str(&st);
+    assert!(st_out.contains("Status:        active"), "out={}", st_out);
+    assert!(st_out.contains("OS request:    held"), "out={}", st_out);
+
+    let off = env.run(&["off"]);
+    assert_eq!(off.status.code(), Some(0), "stderr={}", stderr_str(&off));
+    assert!(stdout_str(&off).contains("stopped"));
+
+    let exited = wait_until(Duration::from_secs(3), || !pid_is_alive(pid));
+    assert!(exited, "worker process {} remained alive after off", pid);
+    assert!(!env.session_path().exists());
+}
+
+#[test]
+fn watch_pid_exits_and_rejects_missing_pid() {
+    let env = TestEnv::new("pid");
+
+    let missing = env.run(&["--pid", "99999999", "-q"]);
+    assert_eq!(missing.status.code(), Some(1));
+
+    let mut target = ChildGuard::spawn_blocker();
+    let target_pid = target.id().to_string();
+
+    let start = env.run(&["--pid", &target_pid, "-q"]);
+    assert_eq!(
+        start.status.code(),
+        Some(0),
+        "stderr={}",
+        stderr_str(&start)
+    );
+    let s1 = env.read_session();
+    let worker_pid: u32 = s1["pid"].parse().expect("worker pid");
+    assert_eq!(s1["watch_pid"], target_pid);
+
+    // Flags-only update preserves watched PID as well.
+    #[cfg(not(target_os = "linux"))]
+    {
+        let upd = env.run(&["-d", "-q"]);
+        assert_eq!(upd.status.code(), Some(0), "stderr={}", stderr_str(&upd));
+        let s2 = env.read_session();
+        assert_eq!(s2["watch_pid"], target_pid);
+        assert_eq!(s2["display"], "true");
+    }
+
+    target.stop();
+
+    let ended = wait_until(Duration::from_secs(5), || {
+        let st = env.run(&["status"]);
+        stdout_str(&st).contains("Status:        off") && !pid_is_alive(worker_pid)
+    });
+    assert!(ended, "worker did not stop after watched process exited");
+}
+
+#[test]
+fn foreground_command_propagates_exit_code_and_preserves_background() {
+    let env = TestEnv::new("fg");
+
+    let bg = env.run(&["on", "-q"]);
+    assert_eq!(bg.status.code(), Some(0), "stderr={}", stderr_str(&bg));
+    let bg_pid = env.read_session()["pid"].clone();
+
+    #[cfg(windows)]
+    let ok_out = env.run(&["--", "cmd", "/C", "exit", "0"]);
+    #[cfg(unix)]
+    let ok_out = env.run(&["--", "sh", "-c", "exit 0"]);
+    assert_eq!(ok_out.status.code(), Some(0));
+
+    #[cfg(windows)]
+    let fail_out = env.run(&["--", "cmd", "/C", "exit", "42"]);
+    #[cfg(unix)]
+    let fail_out = env.run(&["--", "sh", "-c", "exit 42"]);
+    assert_eq!(fail_out.status.code(), Some(42));
+
+    // Background session must remain undisturbed with the same worker PID.
+    let st = env.run(&["status"]);
+    assert_eq!(st.status.code(), Some(0));
+    assert!(stdout_str(&st).contains("Status:        active"));
+    assert_eq!(env.read_session()["pid"], bg_pid);
+}
+
+#[test]
+fn until_schedules_future_deadline() {
+    let env = TestEnv::new("until");
+
+    let out = env.run(&["--until", "23:59", "-q"]);
+    assert_eq!(out.status.code(), Some(0), "stderr={}", stderr_str(&out));
+    let s = env.read_session();
+    let started: u64 = s["started_unix"].parse().expect("started");
+    let deadline: u64 = s["deadline_unix"].parse().expect("deadline");
+    assert!(deadline > started);
+    assert!(deadline - started <= 25 * 3600);
+}
+
+#[test]
+fn bad_inputs_return_exit_code_2() {
+    let env = TestEnv::new("bad");
+
+    let cases: &[&[&str]] = &[
+        &["--unknown-flag"],
+        &["1h", "30m"],
+        &["1h", "--until", "12:00"],
+        &["0"],
+        &["0s"],
+        &["366d"],
+        &["999999"],
+        &["--until", "25:00"],
+        &["--until", "12:60"],
+        &["--pid", "0"],
+        &["--pid", "notanumber"],
+        &["--"],
+        &["10m", "--", "echo", "hi"],
+        &["status", "extra"],
+    ];
+
+    for args in cases {
+        let out = env.run(args);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "expected exit 2 for {:?}, got {:?}, stderr={}",
+            args,
+            out.status.code(),
+            stderr_str(&out)
+        );
+    }
+
+    #[cfg(not(windows))]
+    {
+        let out = env.run(&["-a"]);
+        assert_eq!(out.status.code(), Some(2));
+    }
+}

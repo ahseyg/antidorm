@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+        env:
+          # The runner has no login session, so logind refuses sleep locks to a normal user there.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      - name: Install script (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:ANTIDORM_FROM = 'target/release/antidorm.exe'
+          $env:ANTIDORM_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'antidorm'
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          & (Join-Path $env:ANTIDORM_INSTALL_DIR 'antidorm.exe') --version
+
+      - name: Install script (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          export ANTIDORM_FROM=target/release/antidorm
+          export ANTIDORM_INSTALL_DIR="$RUNNER_TEMP/antidorm"
+          sh install.sh
+          "$ANTIDORM_INSTALL_DIR/antidorm" --version

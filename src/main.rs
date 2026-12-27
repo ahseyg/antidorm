@@ -1,0 +1,223 @@
+/// `println!` that ignores a closed pipe (`antidorm status | head -1`) instead of panicking.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
+mod cli;
+mod platform;
+mod state;
+mod status;
+mod time_util;
+
+use std::process::ExitCode;
+
+use crate::cli::{help_text, parse_args, Action, StartSettings, TimingSpec};
+use crate::platform::SpawnRequest;
+use crate::state::{read_session, StateContext};
+use crate::time_util::{next_local_occurrence_unix, now_unix};
+
+const EXIT_OK: u8 = 0;
+const EXIT_RUNTIME: u8 = 1;
+const EXIT_USAGE: u8 = 2;
+
+fn main() -> ExitCode {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let action = match parse_args(&raw_args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("antidorm: {}", e);
+            eprintln!("Try `antidorm --help` for usage.");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+
+    match run(action) {
+        Ok(code) => ExitCode::from(code),
+        Err(msg) => {
+            eprintln!("antidorm: {}", msg);
+            ExitCode::from(EXIT_RUNTIME)
+        }
+    }
+}
+
+fn run(action: Action) -> Result<u8, String> {
+    match action {
+        Action::Help => {
+            out!("{}", help_text());
+            Ok(EXIT_OK)
+        }
+        Action::Version => {
+            out!("antidorm {}", env!("CARGO_PKG_VERSION"));
+            Ok(EXIT_OK)
+        }
+        Action::Status => {
+            let ctx = StateContext::from_env()?;
+            status::print_status(&ctx);
+            Ok(EXIT_OK)
+        }
+        Action::Off { quiet } => {
+            let ctx = StateContext::from_env()?;
+            let stopped = platform::stop_worker(&ctx)?;
+            if !quiet {
+                if stopped {
+                    out!("antidorm: stopped.");
+                } else {
+                    out!("antidorm: already off.");
+                }
+            }
+            Ok(EXIT_OK)
+        }
+        Action::Toggle { quiet } => {
+            let ctx = StateContext::from_env()?;
+            let live = platform::query_live_status(&ctx);
+            if live.active {
+                platform::stop_worker(&ctx)?;
+                if !quiet {
+                    out!("antidorm: stopped.");
+                }
+            } else {
+                let req = SpawnRequest {
+                    started_unix: now_unix(),
+                    deadline_unix: None,
+                    watch_pid: None,
+                    display: false,
+                    away: false,
+                };
+                platform::start_worker(&ctx, &req)?;
+                if !quiet {
+                    status::print_start_summary(&ctx);
+                }
+            }
+            Ok(EXIT_OK)
+        }
+        Action::StartOrUpdate(settings) => handle_start_or_update(settings),
+        Action::RunForeground(fg) => {
+            if fg.away && !fg.quiet {
+                if let Some(warn) = platform::away_mode_warning_if_applicable() {
+                    eprintln!("{}", warn);
+                }
+            }
+            let code = platform::run_foreground(fg.display, fg.away, &fg.program, &fg.args)?;
+            // Exit directly: `ExitCode` is 8-bit and would turn a child's 256 into success.
+            // The power hold is already released when `run_foreground` returns.
+            std::process::exit(code)
+        }
+        Action::Uninstall { quiet } => {
+            let ctx = StateContext::from_env()?;
+            let stopped = platform::stop_worker(&ctx)?;
+            let removed_files = ctx.remove_owned_files();
+            if !quiet {
+                if stopped {
+                    out!("Stopped active antidorm session.");
+                }
+                if !removed_files.is_empty() {
+                    out!(
+                        "Cleaned state files in {}: {}",
+                        ctx.state_dir.display(),
+                        removed_files.join(", ")
+                    );
+                } else {
+                    out!(
+                        "No antidorm state files to remove in {}.",
+                        ctx.state_dir.display()
+                    );
+                }
+            }
+            platform::uninstall_binary_and_path(quiet)?;
+            Ok(EXIT_OK)
+        }
+        Action::InternalWorker(wargs) => {
+            let ctx = StateContext::from_env()?;
+            platform::run_worker(&ctx, &wargs)?;
+            Ok(EXIT_OK)
+        }
+        #[cfg(target_os = "linux")]
+        Action::InternalHoldPipe => Ok((platform::run_hold_pipe() & 0xFF) as u8),
+    }
+}
+
+fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
+    let ctx = StateContext::from_env()?;
+
+    if settings.away && !settings.quiet {
+        if let Some(warn) = platform::away_mode_warning_if_applicable() {
+            eprintln!("{}", warn);
+        }
+    }
+
+    let live = platform::query_live_status(&ctx);
+    let existing = if live.active {
+        read_session(&ctx)
+    } else {
+        None
+    };
+
+    let now = now_unix();
+
+    let req = if settings.flags_only && live.active {
+        // Flags-only update: change mode, keep existing deadline, watched PID, and start time.
+        let (started_unix, deadline_unix, watch_pid) = match existing {
+            Some(s) => (s.started_unix, s.deadline_unix, s.watch_pid),
+            None => (now, None, None),
+        };
+        if let Some(dl) = deadline_unix {
+            if dl <= now {
+                return Err("existing session deadline has already passed".to_string());
+            }
+        }
+        if let Some(wpid) = watch_pid {
+            if !platform::process_exists(wpid) {
+                return Err(format!("watched process {} has already exited", wpid));
+            }
+        }
+        SpawnRequest {
+            started_unix,
+            deadline_unix,
+            watch_pid,
+            display: settings.display,
+            away: settings.away,
+        }
+    } else {
+        // Full new setting (or starting fresh when inactive).
+        if let Some(wpid) = settings.watch_pid {
+            if !platform::process_exists(wpid) {
+                return Err(format!("process {} does not exist", wpid));
+            }
+        }
+        let deadline_unix = match settings.timing {
+            TimingSpec::Indefinite => None,
+            TimingSpec::DurationSecs(secs) => Some(now.saturating_add(secs)),
+            TimingSpec::Until(clock) => Some(next_local_occurrence_unix(clock)?),
+        };
+        SpawnRequest {
+            started_unix: now,
+            deadline_unix,
+            watch_pid: settings.watch_pid,
+            display: settings.display,
+            away: settings.away,
+        }
+    };
+
+    // Validate Linux -d before disturbing any active session.
+    #[cfg(target_os = "linux")]
+    if req.display {
+        return Err(
+            "keeping the display on (-d/--display) is not supported on Linux yet (omit -d to keep the system awake)"
+                .to_string(),
+        );
+    }
+
+    if live.active {
+        platform::stop_worker(&ctx)?;
+    }
+
+    platform::start_worker(&ctx, &req)?;
+
+    if !settings.quiet {
+        status::print_start_summary(&ctx);
+    }
+    Ok(EXIT_OK)
+}
