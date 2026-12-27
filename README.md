@@ -2,7 +2,7 @@
 
 # antidorm
 
-[![CI](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml/badge.svg)](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml) [Türkçe](README.tr.md)
+[![CI](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml/badge.svg)](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml) · **English** · [Türkçe](README.tr.md)
 
 A command line tool that keeps your computer awake while something long is running. Type `antidorm 2h`: your computer does not go to sleep on its own for two hours, then your normal sleep settings apply again.
 
