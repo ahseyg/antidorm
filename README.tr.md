@@ -2,87 +2,85 @@
 
 # antidorm
 
-[![CI](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml/badge.svg)](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml)
+[![CI](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml/badge.svg)](https://github.com/ahseyg/antidorm/actions/workflows/ci.yml) [English](README.md)
 
-Bilgisayarı istediğin süre boyunca uyanık tutan küçük bir komut satırı aracı: uzun bir indirme, derleme, video işleme ya da uzaktan bağlantı sırasında işe yarar. Süre dolunca normal uyku ayarların yeniden geçerli olur.
+Uzun süren bir iş varken bilgisayarını uyanık tutan komut satırı aracı. `antidorm 2h` yazarsın; bilgisayar iki saat boyunca kendiliğinden uyumaz, sonra normal uyku ayarların yeniden geçerli olur.
 
-- Tek küçük dosya; yönetici hakkı istemez, sonradan geri alınacak bir ayar değiştirmez.
-- Arka planda çalışır, terminal hemen boşa çıkar.
-- Açıkken yaklaşık 1 MB özel bellek kullanır, ölçülebilir CPU kullanmaz (Windows 11'de ölçüldü).
+Tek bir küçük dosyadır; yönetici yetkisi istemez, güç ayarlarını değiştirmez. Açıkken kendisi için yaklaşık 1 MB bellek kullanır (Windows 11'de ölçüldü).
 
 ![antidorm 2h, antidorm -d ve antidorm off komutlarının gerçek çıktısı](docs/assets/session.png)
 
-> **Durum:** Windows 11 için yapıldı ve orada kullanılıyor. Linux ve macOS desteği **deneyseldir**: henüz gerçek bir bilgisayarda denenmedi. CI rozeti yalnızca otomatik derleme ve testleri gösterir.
-
-[English README](README.md)
+> **Windows 11** için geliştirildi, Windows 11'de kullanılıyor. Linux ve macOS sürümleri de var ama henüz gerçek bir bilgisayarda denenmedi; yalnızca otomatik derleme ve testlerden geçti.
 
 ## Kurulum
 
-**Windows (PowerShell):**
+**Windows x64**, PowerShell'de:
 
 ```powershell
 irm https://raw.githubusercontent.com/ahseyg/antidorm/main/install.ps1 | iex
 ```
 
-`%LOCALAPPDATA%\Programs\antidorm` klasörüne kurar ve kullanıcı `PATH` değişkenine ekler. Kurulumdan sonra yeni bir terminal aç.
-
-**Linux x64 / macOS Apple Silicon (deneysel):**
+**Linux x64 veya Apple Silicon işlemcili macOS** (deneysel):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ahseyg/antidorm/main/install.sh | sh
 ```
 
-`~/.local/bin` klasörüne kurar; bu klasör `PATH` içinde değilse eklemen gerekir.
-
-**Kaynaktan, [Rust](https://rustup.rs) ile:**
-
-```sh
-cargo install --git https://github.com/ahseyg/antidorm
-```
-
-**Çalıştığını kontrol et:**
+Yeni bir terminal aç ve dene:
 
 ```sh
 antidorm 1m
-antidorm status    # "OS request: held" satırı, sistemin isteği kabul ettiğini gösterir
-antidorm off
+antidorm status    # açık mı, ne zaman bitecek
+antidorm off       # hemen kapat
 ```
 
-**Güncelleme:** `antidorm off` yaz, sonra kurulum komutunu yeniden çalıştır.
+Güncellemek için önce `antidorm off` yaz, sonra kurulum komutunu yeniden çalıştır. Kaldırmak için `antidorm uninstall` yaz.
 
-<details>
-<summary>Kurulum betiği seçenekleri</summary>
-
-İki betik de son sürümü indirir, `.sha256` özetini doğrular ve şu ortam değişkenlerini kabul eder:
-
-- `ANTIDORM_FROM`: indirmek yerine kurulacak yerel dosyanın yolu.
-- `ANTIDORM_INSTALL_DIR`: özel hedef klasör (`PATH` değiştirilmez).
-- `ANTIDORM_REPO`: başka bir GitHub deposu (`sahip/depo`, varsayılan `ahseyg/antidorm`).
-
-</details>
+Betik çalıştırmak istemezsen dosyayı [Releases](https://github.com/ahseyg/antidorm/releases) sayfasından indirebilir veya [Rust](https://rustup.rs) ile derleyebilirsin: `cargo install --git https://github.com/ahseyg/antidorm`
 
 ## Kullanım
 
-```sh
-antidorm                    # aç/kapat (aktifse durdurur, kapalıysa süresiz başlatır)
-antidorm 2h                 # 2 saat uyanık tut (90m, 1h30m, 45, 1.5h, 30s, 2d)
-antidorm on                 # `antidorm off` yazılana kadar uyanık tut
-antidorm 45 -d              # 45 dakika boyunca ekranı da açık tut (yalın sayı = dakika)
-antidorm --until 18:30      # yerel saat 18:30'a kadar uyanık tut
-antidorm --pid 1234         # 1234 numaralı süreç bitene kadar (veya süre dolana kadar)
-antidorm -d -- make build   # komut ön planda çalışırken uyanık tut, çıkış kodunu aynen döndür
-antidorm status             # aktif durum, canlı OS isteği, güç kaynağı, son bekleme bilgisi
-antidorm off                # aktif oturumu durdur
-antidorm uninstall          # oturumu durdur, durum dosyalarını ve varsayılan kurulumu kaldır
-```
+| Ne kadar uyanık kalsın? | Komut |
+|---|---|
+| İki saat | `antidorm 2h` |
+| 45 dakika, ekran da açık | `antidorm 45 -d` |
+| Saat 18:30'a kadar | `antidorm --until 18:30` |
+| Ben kapatana kadar | `antidorm on` |
+| Çalışan bir program kapanana kadar | `antidorm --pid 1234` |
+| Bir komut bitene kadar | `antidorm -- cargo build` |
 
-- Seçenekler: `-d`/`--display` (ekranı açık tut), `-a`/`--away` (yalnızca Windows), `-q`/`--quiet`, `--until HH:MM`, `--pid N`.
-- Aktif oturum varken ayar içeren komutlar oturumu kapatmadan günceller; yalnızca bayrak veren komutlar (`antidorm -d`) mevcut süreyi ve izlenen PID'yi korur. Yalnızca parametresiz `antidorm` ve `antidorm off` oturumu durdurur.
-- Çıkış kodları: `0` başarılı, `1` çalışma zamanı hatası, `2` hatalı kullanım.
+Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazarsan açıksa kapanır; kapalıysa açılır ve sen kapatana kadar açık kalır.
 
-### Durum çıktısı
+- Süre `30s`, `45`, `90m`, `1.5h`, `1h30m` veya `2d` gibi yazılır. Yalnız sayı dakika demektir.
+- `-d` eklemezsen ekran kapanabilir.
+- Zaten açıkken `antidorm -d` yazarsan bitiş saati değişmez, ekran da açık kalır. `antidorm 3h` ise o andan başlayarak üç saatlik yeni bir süre başlatır; ekran da açık kalsın istiyorsan `-d` seçeneğini yeniden ekle.
+- `antidorm -- <komut>` terminalde kalır, komutla birlikte biter ve onun çıkış kodunu döndürür. `status` ve `off` bunu görmez. Windows'ta `npm` yerine `npm.cmd` yaz; öbür `.cmd` ve `.bat` komutları için de aynısı geçerli.
 
-`antidorm status` kayıtlı bir dosyaya güvenmez, durumu işletim sistemine sorar:
+## Sınırlar
+
+- Kapağı kapatmak, güç düğmesine basmak ve Uyku'yu kendin seçmek her zamanki gibi çalışır; antidorm bunları engellemez.
+- **Pildeki dizüstüler:** Modern Standby kullanan birçok yeni Windows dizüstünde antidorm pildeyken en fazla 5 dakika etkili olur. Bu, Windows'un kuralıdır. Bilgisayarı prize takılı tut.
+- **Linux:** systemd gerekir. `-d` henüz çalışmaz. SSH, cron veya bir servis üzerinden çalıştırırsan sistem izin vermeyebilir; antidorm bunu hata olarak yazar.
+- Dosyalarda kod imzası yok; `.exe` dosyasını tarayıcıdan indirirsen Windows uyarı gösterebilir.
+
+## Ayrıntılar
+
+<details>
+<summary>Bütün seçenekler ve çıkış kodları</summary>
+
+- `-d`, `--display`: ekranı da açık tutar (Linux'ta henüz yok).
+- `-a`, `--away`: Windows Away Mode ister (yalnızca Windows; Modern Standby varsa etkisizdir).
+- `-q`, `--quiet`: yalnızca hataları yazar.
+- `--until HH:MM`: saatin bir sonraki bu değere gelişi, 24 saat biçiminde. Süreyle birlikte kullanılamaz.
+- `--pid N`: `N` numaralı süreç bitince kapanır. Süre veya `--until` da verilmişse hangisi önce gelirse.
+- `antidorm help` ve `antidorm version`.
+
+Süre en fazla 365 gün olabilir. Çıkış kodları: `0` başarılı, `1` hata oldu, `2` yanlış kullanım.
+
+</details>
+
+<details>
+<summary>antidorm status çıktısının tamamı</summary>
 
 ```text
 Status:        active
@@ -100,22 +98,21 @@ Warnings:
   - Windows Modern Standby detected: if unplugged onto battery, the OS drops power requests after at most 5 minutes.
 ```
 
-## Kaldırma
+</details>
 
-```sh
-antidorm uninstall
-```
+<details>
+<summary>Nereye kurulur, betik seçenekleri</summary>
 
-Açık oturumu durdurur ve antidorm'un kendi durum dosyalarını siler. Varsayılan klasöre kurulduysa programı da kaldırır, Windows'ta `PATH` kaydını temizler. Başka bir yere kurulduysa (örneğin Cargo ile) dosyaya dokunmaz, yalnızca yolunu yazar.
+Windows'ta betik `%LOCALAPPDATA%\Programs\antidorm` klasörüne kurar ve bu klasörü kullanıcı `PATH` değişkenine ekler. Linux ve macOS'ta `~/.local/bin` klasörüne kurar; klasör `PATH` içinde değilse söyler. İki betik de indirilen dosyayı SHA-256 özetiyle doğrular.
 
-## Kısıtlamalar
+Betiklerin ortam değişkenleri:
 
-- Kapağı kapatma, güç tuşu ve elle uyku her zaman önceliklidir.
-- **Windows Modern Standby (pilde):** İşletim sistemi güç isteklerini en fazla 5 dakika sonra düşürür; `--away` Modern Standby sistemlerde etkisizdir.
-- **Linux:** `systemd-inhibit` (`systemd-logind`) gerekir. SSH ile bağlıyken veya oturum açık değilken sistem, normal kullanıcıya uyku kilidi vermeyebilir. `-d`/`--display` henüz desteklenmez.
-- **Linux ve macOS:** Deneyseldir, henüz gerçek bir bilgisayarda denenmedi.
-- **İndirilen dosyalar:** Kod imzası yoktur; `.exe` dosyasını tarayıcıdan indirirsen Windows SmartScreen uyarısı gösterebilir. Hazır dosyalar yalnızca Windows x64, Linux x64 ve macOS Apple Silicon içindir.
+- `ANTIDORM_INSTALL_DIR`: başka bir klasöre kurar, `PATH` değişmez.
+- `ANTIDORM_FROM`: indirmek yerine bu yerel dosyayı kurar.
+- `ANTIDORM_REPO`: başka bir GitHub deposundan (`sahip/depo`) indirir.
 
-## Lisans
+`antidorm uninstall` programı yalnızca varsayılan klasörden siler. Başka yere kurduysan yolunu yazar, dosyayı sen silersin.
 
-GPL-3.0-or-later ile lisanslanmıştır.
+</details>
+
+[Nasıl çalışır (İngilizce)](docs/how-it-works.md) · [Değişiklikler (İngilizce)](CHANGELOG.md) · [GPL-3.0-or-later](LICENSE)

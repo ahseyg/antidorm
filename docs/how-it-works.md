@@ -1,0 +1,13 @@
+# How antidorm works
+
+For people who want to read or change the code. To use antidorm you only need the [README](../README.md).
+
+Single-instance coordination and liveness use OS objects rather than trusting PID files, so a missing or corrupt `session.txt` never leaves an orphan worker. Starting a session waits for a handshake: on Windows and Linux it confirms that the OS request is held, on macOS only that `caffeinate` started and did not exit at once. Wall-clock deadlines are rechecked at least once a minute to handle sleep/resume and clock jumps.
+
+- **Windows:** Detached worker (`CreateProcessW` with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, retrying without breakaway on access denied) holds a named mutex and waits on a named stop event (and optional process handle for `--pid`). Power requests use `PowerCreateRequest` / `PowerSetRequest` (`SystemRequired`, `ExecutionRequired`, optional `DisplayRequired` / `AwayModeRequired`). `status` verifies live state via a held event, reads power via `GetSystemPowerStatus`, and checks last standby via `wevtutil` (`Microsoft-Windows-Kernel-Power`, Event IDs 42 and 506). State dir: `%LOCALAPPDATA%\antidorm`.
+- **Linux (experimental):** Detached worker (`setsid`) holds an `flock` lock file and spawns `systemd-inhibit --what=idle:sleep --mode=block` tied to the worker's lifetime via `PR_SET_PDEATHSIG` and a pipe. Stopping sends `SIGTERM` only while the lock is held. `--pid` uses `pidfd_open` when available. Power comes from `/sys/class/power_supply`; last standby from `journalctl -t systemd-sleep`. State dir: `$XDG_STATE_HOME/antidorm` (fallback `~/.local/state/antidorm`).
+- **macOS (experimental):** Detached worker (`setsid`) holds an `flock` lock file and runs `caffeinate -i -s` (plus `-d` for display) with `-w <worker pid>`. `--pid` uses `kqueue` (`EVFILT_PROC`). Power and last standby come from `pmset`. State dir: `~/Library/Application Support/antidorm`.
+
+## Isolated instances
+
+`ANTIDORM_STATE_DIR` changes the state directory and `ANTIDORM_INSTANCE` adds a suffix to the lock and OS object names. The integration tests set both, so they never touch a running session. On GitHub the Linux tests run with `sudo`, because logind gives a normal user no sleep lock without a login session.
