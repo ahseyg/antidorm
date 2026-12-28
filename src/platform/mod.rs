@@ -54,6 +54,8 @@ pub struct SpawnRequest {
     pub away: bool,
 }
 
+pub use imp::print_diagnostics;
+
 pub fn query_live_status(ctx: &StateContext) -> LiveStatus {
     imp::query_live_status(ctx)
 }

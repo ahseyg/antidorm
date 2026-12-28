@@ -428,6 +428,32 @@ fn json_status_distinguishes_off_timed_indefinite_and_damaged() {
 }
 
 #[test]
+fn doctor_is_read_only_and_reports_platform_limits_even_when_off() {
+    let env = TestEnv::new("doctor");
+    let result = env.run(&["doctor"]);
+    assert!(result.status.success(), "{}", stderr_str(&result));
+    assert!(!env.session_path().exists());
+    let text = stdout_str(&result);
+    for field in ["Platform:", "Status:", "Power source:", "Last standby:"] {
+        assert!(text.contains(field), "{text}");
+    }
+    #[cfg(windows)]
+    for field in ["Modern Standby:", "Sleep timeout:", "Display timeout:"] {
+        assert!(text.contains(field), "{text}");
+    }
+    #[cfg(target_os = "linux")]
+    assert!(text.contains("systemd-inhibit"));
+    #[cfg(target_os = "macos")]
+    assert!(text.contains("caffeinate"));
+    assert!(env.run(&["2m"]).status.success());
+    let before = env.read_session();
+    let active = env.run(&["doctor"]);
+    assert!(stdout_str(&active).contains("Status:        active"));
+    assert_eq!(env.run(&["doctor", "-d"]).status.code(), Some(2));
+    assert_eq!(env.read_session(), before);
+}
+
+#[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
 

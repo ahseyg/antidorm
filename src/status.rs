@@ -97,15 +97,31 @@ pub fn print_json(ctx: &StateContext) {
     );
 }
 
+pub fn print_doctor(ctx: &StateContext) {
+    print_details(ctx, true);
+}
+
 pub fn print_status(ctx: &StateContext) {
+    print_details(ctx, false);
+}
+
+fn print_details(ctx: &StateContext, diagnostics: bool) {
     let live = platform::query_live_status(ctx);
     let power = platform::query_power_source();
     let standby = platform::query_last_standby();
+
+    if diagnostics {
+        out!("Platform:      {}", std::env::consts::OS);
+        platform::print_diagnostics(&power);
+    }
 
     if !live.active {
         out!("Status:        off");
         out!("Power source:  {}", format_power_source(&power));
         out!("Last standby:  {}", format_standby_off(&standby));
+        if diagnostics {
+            print_warnings(&power, false);
+        }
         return;
     }
 
@@ -186,8 +202,11 @@ pub fn print_status(ctx: &StateContext) {
         format_standby_active(&standby, session.as_ref().map(|s| s.started_unix))
     );
 
-    let warnings =
-        platform::platform_warnings(&power, session.as_ref().map(|s| s.away).unwrap_or(false));
+    print_warnings(&power, session.as_ref().is_some_and(|s| s.away));
+}
+
+fn print_warnings(power: &PowerSource, away: bool) {
+    let warnings = platform::platform_warnings(power, away);
     if !warnings.is_empty() {
         out!("Warnings:");
         for w in warnings {

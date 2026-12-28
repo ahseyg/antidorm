@@ -53,6 +53,10 @@ fn run(action: Action) -> Result<u8, String> {
             out!("antidorm {}", env!("CARGO_PKG_VERSION"));
             Ok(EXIT_OK)
         }
+        Action::Doctor => {
+            status::print_doctor(&StateContext::from_env()?);
+            Ok(EXIT_OK)
+        }
         Action::StatusJson => {
             status::print_json(&StateContext::from_env()?);
             Ok(EXIT_OK)

@@ -138,6 +138,29 @@ fn try_lock_nonblocking(fd: RawFd) -> Result<bool, std::io::Error> {
     }
 }
 
+pub fn print_diagnostics(_power: &PowerSource) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let helper = if cfg!(target_os = "macos") {
+        "caffeinate"
+    } else {
+        "systemd-inhibit"
+    };
+    // Inspect PATH without running a helper or trying to acquire an inhibitor.
+    let found = std::env::var_os("PATH").is_some_and(|paths| {
+        std::env::split_paths(&paths).any(|dir| {
+            fs::metadata(dir.join(helper))
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+    });
+    let result = if found {
+        "found on PATH (permission to inhibit untested)"
+    } else {
+        "not found on PATH"
+    };
+    out!("Helper:        {}: {}", helper, result);
+}
+
 pub fn query_live_status(ctx: &StateContext) -> LiveStatus {
     let Some(fd) = open_lock_readonly(&ctx.lock_path()) else {
         return LiveStatus {

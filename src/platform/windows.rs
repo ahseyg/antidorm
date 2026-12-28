@@ -174,6 +174,59 @@ fn is_modern_standby() -> Option<bool> {
     }
 }
 
+pub fn print_diagnostics(power: &PowerSource) {
+    let model = match is_modern_standby() {
+        Some(true) => "supported",
+        Some(false) => "not supported",
+        None => "unknown",
+    };
+    out!("Modern Standby: {}", model);
+    let (sleep, display) = plan_timeouts(power);
+    out!("Sleep timeout:  {}", timeout_label(sleep));
+    out!("Display timeout: {}", timeout_label(display));
+}
+
+fn timeout_label(seconds: Option<u32>) -> String {
+    match seconds {
+        None => "unknown".to_string(),
+        Some(0) => "never".to_string(),
+        Some(n) => crate::time_util::format_duration_human(n.into()),
+    }
+}
+
+fn plan_timeouts(power: &PowerSource) -> (Option<u32>, Option<u32>) {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::System::Power::{
+        PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex,
+    };
+    use windows_sys::Win32::System::SystemServices::{
+        GUID_SLEEP_SUBGROUP, GUID_STANDBY_TIMEOUT, GUID_VIDEO_POWERDOWN_TIMEOUT,
+        GUID_VIDEO_SUBGROUP,
+    };
+
+    let read = match power {
+        PowerSource::Ac { .. } => PowerReadACValueIndex,
+        PowerSource::Battery { .. } => PowerReadDCValueIndex,
+        PowerSource::Unknown => return (None, None),
+    };
+    let mut scheme = null_mut();
+    // SAFETY: Windows allocates the active scheme GUID on success. Both reads
+    // borrow it synchronously before the single matching LocalFree.
+    unsafe {
+        if PowerGetActiveScheme(null_mut(), &mut scheme) != 0 || scheme.is_null() {
+            return (None, None);
+        }
+        let seconds = |group, setting| {
+            let mut value = 0;
+            (read(null_mut(), scheme, group, setting, &mut value) == 0).then_some(value)
+        };
+        let sleep = seconds(&GUID_SLEEP_SUBGROUP, &GUID_STANDBY_TIMEOUT);
+        let display = seconds(&GUID_VIDEO_SUBGROUP, &GUID_VIDEO_POWERDOWN_TIMEOUT);
+        LocalFree(scheme.cast());
+        (sleep, display)
+    }
+}
+
 pub fn query_live_status(ctx: &StateContext) -> LiveStatus {
     let mutex_w = to_wide(&object_name("mutex", ctx));
     let raw = unsafe { OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, 0, mutex_w.as_ptr()) };
@@ -966,6 +1019,14 @@ fn schedule_self_delete(exe: &Path, install_dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_distinguishes_unknown_and_disabled_timeouts() {
+        assert_eq!(plan_timeouts(&PowerSource::Unknown), (None, None));
+        assert_eq!(timeout_label(None), "unknown");
+        assert_eq!(timeout_label(Some(0)), "never");
+        assert_eq!(timeout_label(Some(90)), "1m 30s");
+    }
 
     #[test]
     fn modern_standby_warning_uses_sleep_timeout_as_its_baseline() {

@@ -55,6 +55,7 @@ pub enum Action {
     },
     Status,
     StatusJson,
+    Doctor,
     Help,
     Version,
     Uninstall {
@@ -97,6 +98,7 @@ USAGE:
     antidorm off [-q]                 Stop active session
     antidorm status                   Show current session status, power state, and last standby
     antidorm status --json            Print one JSON object for scripts
+    antidorm doctor                   Inspect power settings and platform limits (read-only)
     antidorm [options] -- <cmd> ...   Hold awake while <cmd> runs in foreground; exit with its code
     antidorm uninstall [-q]           Stop session, clean state files, and remove default install
     antidorm help | -h | --help       Show this help message
@@ -169,6 +171,8 @@ where
             return Ok(Action::Version);
         }
         "status" if raw.len() == 2 && raw[1] == "--json" => return Ok(Action::StatusJson),
+        "doctor" if raw.len() == 1 => return Ok(Action::Doctor),
+        "doctor" => return Err(CliError::new("doctor takes no arguments")),
         "status" => {
             if raw.len() > 1 {
                 return Err(CliError::new(format!(
