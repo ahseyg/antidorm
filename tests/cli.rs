@@ -307,6 +307,33 @@ fn expiry_stops_worker() {
     assert!(!env.session_path().exists());
 }
 
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn flags_only_update_preserves_worker_when_session_is_unreadable() {
+    let env = TestEnv::new("bad-update");
+    let start = env.run(&["2m", "-q"]);
+    assert!(start.status.success(), "{}", stderr_str(&start));
+    let pid: u32 = env.read_session()["pid"].parse().unwrap();
+    let path = env.session_path();
+    let text = fs::read_to_string(&path).unwrap();
+    let (prefix, _) = text.split_once("deadline_unix=").unwrap();
+
+    for damaged in ["broken", prefix] {
+        fs::write(&path, damaged).unwrap();
+        let update = env.run(&["-d"]);
+        assert_eq!(update.status.code(), Some(1));
+        assert!(pid_is_alive(pid));
+        assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
+    }
+
+    fs::remove_file(&path).unwrap();
+    assert_eq!(env.run(&["-d"]).status.code(), Some(1));
+    assert!(pid_is_alive(pid));
+    assert!(!path.exists());
+    assert!(env.run(&["off"]).status.success());
+    assert!(wait_until(Duration::from_secs(5), || !pid_is_alive(pid)));
+}
+
 #[test]
 fn corrupt_session_file_then_off_leaves_no_process() {
     let env = TestEnv::new("corrupt");

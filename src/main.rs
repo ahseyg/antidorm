@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use crate::cli::{help_text, parse_args, Action, StartSettings, TimingSpec};
 use crate::platform::SpawnRequest;
-use crate::state::{read_session, StateContext};
+use crate::state::{read_session_for_update, StateContext};
 use crate::time_util::{next_local_occurrence_unix, now_unix};
 
 const EXIT_OK: u8 = 0;
@@ -149,20 +149,17 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
     }
 
     let live = platform::query_live_status(&ctx);
-    let existing = if live.active {
-        read_session(&ctx)
-    } else {
-        None
-    };
-
     let now = now_unix();
 
     let req = if settings.flags_only && live.active {
         // Flags-only update: change mode, keep existing deadline, watched PID, and start time.
-        let (started_unix, deadline_unix, watch_pid) = match existing {
-            Some(s) => (s.started_unix, s.deadline_unix, s.watch_pid),
-            None => (now, None, None),
-        };
+        let session = read_session_for_update(&ctx).ok_or_else(|| {
+            "cannot read existing session settings; specify a duration or run `antidorm off`"
+                .to_string()
+        })?;
+        let started_unix = session.started_unix;
+        let deadline_unix = session.deadline_unix;
+        let watch_pid = session.watch_pid;
         if let Some(dl) = deadline_unix {
             if dl <= now {
                 return Err("existing session deadline has already passed".to_string());
