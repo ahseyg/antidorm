@@ -84,6 +84,8 @@ Durations go up to 365 days. Exit codes: `0` ok, `1` something failed, `2` wrong
 
 The 0.1.1 battery warning below omits the sleep timeout. See [Limits](#limits) for the timing.
 
+`verified live` checks the worker’s signal or helper process, not whether the OS still honors the request.
+
 ```text
 Status:        active
 Mode:          system+display

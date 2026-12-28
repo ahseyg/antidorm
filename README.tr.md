@@ -84,6 +84,8 @@ Süre en fazla 365 gün olabilir. Çıkış kodları: `0` başarılı, `1` hata 
 
 Aşağıdaki 0.1.1 pil uyarısı uyku zaman aşımını hesaba katmıyor. Beş dakika, sistemin uyku zaman aşımı dolunca başlar.
 
+`verified live`, arka plan sürecinin sinyalini veya yardımcı süreci kontrol eder. İşletim sisteminin isteği hâlâ uyguladığını doğrulamaz.
+
 ```text
 Status:        active
 Mode:          system+display
