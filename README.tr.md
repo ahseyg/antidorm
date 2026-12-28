@@ -52,6 +52,7 @@ Betik çalıştırmak istemezsen dosyayı [Releases](https://github.com/ahseyg/a
 Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazarsan açıksa kapanır; kapalıysa açılır ve sen kapatana kadar açık kalır.
 
 - Süre `30s`, `45`, `90m`, `1.5h`, `1h30m` veya `2d` gibi yazılır. Yalnız sayı dakika demektir.
+- `antidorm 8h --ac-only` yalnızca priz bağlantısı doğrulanırsa başlar. Yaklaşık beş saniyede bir kontrol eder; pilde veya güç kaynağı bilinmiyorsa arka plan oturumunu bitirir. Bilgisayarı uyutmaz ve izlenen programı kapatmaz. `extend` seçeneği korur; yeni süre verirken tekrar belirt.
 - `antidorm 4h -- python train.py` komut bittiğinde veya dört saat dolduğunda uyku engelini bırakır. Süre dolunca komutu sonlandırmaz, bitmesini bekler ve çıkış kodunu döndürür.
 - `antidorm status --short` tek satır yazar. `antidorm is-active` sessizdir: arka plan süreci çalışıyorsa 0, kapalıysa 1 döner. Bunlar işletim sisteminin isteği uyguladığını doğrulamaz.
 - `antidorm doctor` oturum başlatmadan durumu ve platform sınırlarını gösterir. Windows’ta Modern Standby desteğini ve mevcut güç kaynağı için etkin planın sürelerini okur. Linux ve macOS’ta yardımcı programı PATH üzerinde arar, uyku engelleme iznini sınamaz.

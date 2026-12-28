@@ -149,6 +149,7 @@ pub struct SessionInfo {
     pub watch_pid: Option<u32>,
     pub display: bool,
     pub away: bool,
+    pub ac_only: bool,
     pub requests: String,
 }
 
@@ -169,6 +170,10 @@ impl SessionInfo {
         }
         out.push_str(&format!("display={}\n", self.display));
         out.push_str(&format!("away={}\n", self.away));
+        // Omit the default to keep existing version 1 session files valid.
+        if self.ac_only {
+            out.push_str("ac_only=true\n");
+        }
         out.push_str(&format!("requests={}\n", self.requests));
         out
     }
@@ -181,6 +186,7 @@ impl SessionInfo {
         let mut watch_pid: Option<u32> = None;
         let mut display = false;
         let mut away = false;
+        let mut ac_only = false;
         let mut requests = String::new();
 
         for line in text.lines() {
@@ -212,6 +218,7 @@ impl SessionInfo {
                 }
                 "display" => display = v == "true",
                 "away" => away = v == "true",
+                "ac_only" => ac_only = v == "true",
                 "requests" => requests = v.to_string(),
                 _ => {}
             }
@@ -225,6 +232,7 @@ impl SessionInfo {
             watch_pid,
             display,
             away,
+            ac_only,
             requests,
         })
     }
@@ -298,6 +306,7 @@ mod tests {
             watch_pid: Some(999),
             display: true,
             away: false,
+            ac_only: true,
             requests: "SystemRequired,ExecutionRequired,DisplayRequired".to_string(),
         };
         let encoded = info.to_kv_string();

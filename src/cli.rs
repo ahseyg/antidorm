@@ -13,6 +13,7 @@ pub enum TimingSpec {
 pub struct StartSettings {
     pub timing: TimingSpec,
     pub watch_pid: Option<u32>,
+    pub ac_only: bool,
     pub display: bool,
     pub away: bool,
     pub quiet: bool,
@@ -36,6 +37,7 @@ pub struct WorkerArgs {
     pub started_unix: u64,
     pub deadline_unix: Option<u64>,
     pub watch_pid: Option<u32>,
+    pub ac_only: bool,
     pub display: bool,
     pub away: bool,
     pub ready_token: String,
@@ -114,6 +116,7 @@ OPTIONS:
     -d, --display        Keep the display on as well
     -a, --away           Request Windows Away Mode (Windows only; no effect on Modern Standby)
     -q, --quiet          Suppress normal output (errors still go to stderr)
+        --ac-only        End the background hold if AC power is lost or unknown
         --until HH:MM    Keep awake until next local occurrence of HH:MM (cannot combine with duration)
         --pid N          Keep awake until process N exits (or deadline, whichever comes first)
 
@@ -239,6 +242,7 @@ where
     let mut duration_secs: Option<u64> = None;
     let mut until_time: Option<LocalClockTime> = None;
     let mut watch_pid: Option<u32> = None;
+    let mut ac_only = false;
     let mut display = false;
     let mut away = false;
     let mut quiet = false;
@@ -273,6 +277,7 @@ where
                 away = true;
             }
             "-q" | "--quiet" => quiet = true,
+            "--ac-only" => ac_only = true,
             "--until" => {
                 i += 1;
                 if i >= raw.len() {
@@ -346,7 +351,7 @@ where
         return Err(CliError::new("--until cannot be combined with a duration"));
     }
 
-    let has_mode_flag = display || away;
+    let has_mode_flag = display || away || ac_only;
     let has_explicit_setting =
         has_on || duration_secs.is_some() || until_time.is_some() || watch_pid.is_some();
 
@@ -366,6 +371,7 @@ where
     Ok(Action::StartOrUpdate(StartSettings {
         timing,
         watch_pid,
+        ac_only,
         display,
         away,
         quiet,
@@ -441,6 +447,7 @@ fn parse_worker_args(args: &[String]) -> Result<Action, CliError> {
     let mut started_unix: Option<u64> = None;
     let mut deadline_unix: Option<u64> = None;
     let mut watch_pid: Option<u32> = None;
+    let mut ac_only = false;
     let mut display = false;
     let mut away = false;
     let mut ready_token: Option<String> = None;
@@ -477,6 +484,7 @@ fn parse_worker_args(args: &[String]) -> Result<Action, CliError> {
             }
             "--display" => display = true,
             "--away" => away = true,
+            "--ac-only" => ac_only = true,
             "--ready" => {
                 i += 1;
                 let v = args
@@ -495,6 +503,7 @@ fn parse_worker_args(args: &[String]) -> Result<Action, CliError> {
         started_unix: started_unix.ok_or_else(|| CliError::new("missing --started"))?,
         deadline_unix,
         watch_pid,
+        ac_only,
         display,
         away,
         ready_token: ready_token.ok_or_else(|| CliError::new("missing --ready"))?,
@@ -777,6 +786,7 @@ mod tests {
                 display: false,
                 away: false,
                 quiet: false,
+                ac_only: false,
                 flags_only: false,
             })
         );
@@ -790,6 +800,7 @@ mod tests {
                 display: true,
                 away: false,
                 quiet: false,
+                ac_only: false,
                 flags_only: true,
             })
         );
@@ -803,6 +814,7 @@ mod tests {
                 display: true,
                 away: false,
                 quiet: false,
+                ac_only: false,
                 flags_only: false,
             })
         );
@@ -819,6 +831,7 @@ mod tests {
                 display: false,
                 away: false,
                 quiet: false,
+                ac_only: false,
                 flags_only: false,
             })
         );

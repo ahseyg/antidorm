@@ -101,6 +101,7 @@ fn run(action: Action) -> Result<u8, String> {
                     watch_pid: None,
                     display: false,
                     away: false,
+                    ac_only: false,
                 };
                 platform::start_worker(&ctx, &req)?;
                 if !quiet {
@@ -196,6 +197,7 @@ fn existing_request(ctx: &StateContext, now: u64) -> Result<SpawnRequest, String
         watch_pid,
         display: session.display,
         away: session.away,
+        ac_only: session.ac_only,
     })
 }
 
@@ -213,11 +215,13 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
 
     let req = if settings.flags_only && live.active {
         // Flags-only update: change mode, keep existing deadline, watched PID, and start time.
-        SpawnRequest {
-            display: settings.display,
-            away: settings.away,
-            ..existing_request(&ctx, now)?
+        let mut request = existing_request(&ctx, now)?;
+        if settings.display || settings.away {
+            request.display = settings.display;
+            request.away = settings.away;
         }
+        request.ac_only |= settings.ac_only;
+        request
     } else {
         // Full new setting (or starting fresh when inactive).
         if let Some(wpid) = settings.watch_pid {
@@ -234,6 +238,7 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
             started_unix: now,
             deadline_unix,
             watch_pid: settings.watch_pid,
+            ac_only: settings.ac_only,
             display: settings.display,
             away: settings.away,
         }
@@ -257,6 +262,7 @@ fn apply_request(
         );
     }
 
+    platform::check_power(req.ac_only)?;
     let stopped = if active {
         // Reject known storage failures before giving up the current hold.
         ctx.ensure_dir()?;

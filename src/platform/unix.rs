@@ -280,6 +280,9 @@ pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String
     if req.display {
         cmd.arg("--display");
     }
+    if req.ac_only {
+        cmd.arg("--ac-only");
+    }
     if req.away {
         cmd.arg("--away");
     }
@@ -673,6 +676,7 @@ fn run_worker_inner(
         None
     };
 
+    super::check_power(args.ac_only).map_err(|e| (Some(ready_fd), e))?;
     let mut inhibitor = UnixInhibitor::acquire(args.display).map_err(|e| (Some(ready_fd), e))?;
 
     let info = SessionInfo {
@@ -683,6 +687,7 @@ fn run_worker_inner(
         watch_pid: args.watch_pid,
         display: args.display,
         away: false,
+        ac_only: args.ac_only,
         requests: inhibitor.requests.to_string(),
     };
     write_session_atomic(ctx, &info).map_err(|e| (Some(ready_fd), e))?;
@@ -736,9 +741,17 @@ fn run_worker_inner(
             }
         };
 
+        let timeout_ms = if args.ac_only && !(0..=super::AC_CHECK_MS as i32).contains(&timeout_ms) {
+            super::AC_CHECK_MS as i32
+        } else {
+            timeout_ms
+        };
         pfds[0].revents = 0;
         pfds[1].revents = 0;
         let rc = unsafe { libc::poll(pfds.as_mut_ptr(), nfds, timeout_ms) };
+        if rc == 0 && super::check_power(args.ac_only).is_err() {
+            break;
+        }
         if rc < 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EINTR) {

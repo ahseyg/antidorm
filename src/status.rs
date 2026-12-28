@@ -48,6 +48,11 @@ fn start_summary_lines(s: &SessionInfo, now: u64) -> Vec<String> {
         (None, None) => "when you run `antidorm off`".to_string(),
     };
 
+    let ends = if s.ac_only {
+        format!("{ends}, or when AC power is lost or unknown")
+    } else {
+        ends
+    };
     vec![
         format!("antidorm is on: {}.", scope),
         format!("Ends: {}.", ends),
@@ -68,11 +73,12 @@ pub fn print_short(ctx: &StateContext) {
         let left = format_duration_human(end.saturating_sub(now_unix()));
         format!("{left} left")
     });
+    let policy = if s.ac_only { " (AC only)" } else { "" };
     match (time, s.watch_pid) {
-        (Some(t), Some(pid)) => out!("active: {t} or until PID {pid} exits"),
-        (Some(t), None) => out!("active: {t}"),
-        (None, Some(pid)) => out!("active until PID {pid} exits"),
-        (None, None) => out!("active until off"),
+        (Some(t), Some(pid)) => out!("active: {t} or until PID {pid} exits{policy}"),
+        (Some(t), None) => out!("active: {t}{policy}"),
+        (None, Some(pid)) => out!("active until PID {pid} exits{policy}"),
+        (None, None) => out!("active until off{policy}"),
     }
 }
 
@@ -106,12 +112,15 @@ pub fn print_json(ctx: &StateContext) {
     out!(
         concat!(
             r#"{{"active":{},"timing":"{}","display":{},"remaining_seconds":{},"#,
-            r#""power_source":"{}","watch_pid":{},"request_acquired":{}}}"#
+            r#""ac_only":{},"power_source":"{}","watch_pid":{},"request_acquired":{}}}"#
         ),
         live.active,
         timing,
         display.map_or_else(|| "null".to_string(), |v| v.to_string()),
         remaining.map_or_else(|| "null".to_string(), |v| v.to_string()),
+        session
+            .as_ref()
+            .map_or_else(|| "null".to_string(), |s| s.ac_only.to_string()),
         power,
         pid.map_or_else(|| "null".to_string(), |v| v.to_string()),
         acquired
@@ -157,6 +166,9 @@ fn print_details(ctx: &StateContext, diagnostics: bool) {
         } else {
             "system".to_string()
         };
+        if s.ac_only {
+            mode.push_str(" (AC only)");
+        }
         if s.away {
             mode.push_str(" (away mode)");
         }
@@ -306,6 +318,7 @@ mod tests {
             watch_pid,
             display,
             away: false,
+            ac_only: false,
             requests: String::new(),
         }
     }

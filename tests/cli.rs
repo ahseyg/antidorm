@@ -518,6 +518,27 @@ fn timed_foreground_preserves_exit_code_and_background_session() {
 }
 
 #[test]
+fn ac_only_requires_confirmed_power_and_survives_extension() {
+    let env = TestEnv::new("ac-only");
+    assert!(env.run(&["2m"]).status.success());
+    let before = env.read_session();
+    let json = stdout_str(&env.run(&["status", "--json"]));
+    let update = env.run(&["5m", "--ac-only"]);
+    if json.contains(r#""power_source":"ac""#) {
+        assert!(update.status.success(), "{}", stderr_str(&update));
+        assert!(stdout_str(&update).contains("AC"));
+        assert!(env.run(&["extend", "1m"]).status.success());
+        assert_eq!(env.read_session()["ac_only"], "true");
+        assert!(stdout_str(&env.run(&["status", "--json"])).contains(r#""ac_only":true"#));
+        assert!(stdout_str(&env.run(&["status"])).contains("AC only"));
+    } else {
+        assert_eq!(update.status.code(), Some(1));
+        assert_eq!(before, env.read_session());
+    }
+    assert_eq!(env.run(&["--ac-only", "--", "test"]).status.code(), Some(2));
+}
+
+#[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
 

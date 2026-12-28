@@ -52,9 +52,41 @@ pub struct SpawnRequest {
     pub watch_pid: Option<u32>,
     pub display: bool,
     pub away: bool,
+    pub ac_only: bool,
 }
 
 pub use imp::print_diagnostics;
+
+pub const AC_CHECK_MS: u32 = 5_000;
+
+fn require_ac(source: PowerSource) -> Result<(), String> {
+    match source {
+        PowerSource::Ac { .. } => Ok(()),
+        PowerSource::Battery { .. } => Err("--ac-only requires AC power (on battery)".into()),
+        PowerSource::Unknown => Err("--ac-only cannot confirm AC power".into()),
+    }
+}
+
+pub fn check_power(ac_only: bool) -> Result<(), String> {
+    if ac_only {
+        require_ac(query_power_source())?;
+    }
+    Ok(())
+}
+
+#[test]
+fn ac_only_fails_closed_on_battery_or_unknown() {
+    assert!(require_ac(PowerSource::Unknown).is_err());
+    assert!(require_ac(PowerSource::Battery {
+        battery_percent: Some(100),
+    })
+    .is_err());
+    assert!(require_ac(PowerSource::Ac {
+        charging: false,
+        battery_percent: None,
+    })
+    .is_ok());
+}
 
 pub fn query_live_status(ctx: &StateContext) -> LiveStatus {
     imp::query_live_status(ctx)

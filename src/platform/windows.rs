@@ -359,6 +359,9 @@ pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String
     if req.display {
         args.push("--display".to_string());
     }
+    if req.ac_only {
+        args.push("--ac-only".to_string());
+    }
     if req.away {
         args.push("--away".to_string());
     }
@@ -551,6 +554,7 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
         None
     };
 
+    super::check_power(args.ac_only)?;
     let hold = PowerHold::acquire(args.display, args.away)?;
 
     let held_w = to_wide(&object_name("held", ctx));
@@ -573,6 +577,7 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
         watch_pid: args.watch_pid,
         display: args.display,
         away: args.away,
+        ac_only: args.ac_only,
         requests: hold.requests_csv(),
     };
     write_session_atomic(ctx, &info)?;
@@ -610,10 +615,18 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
             None => INFINITE,
         };
 
+        let timeout_ms = if args.ac_only {
+            timeout_ms.min(super::AC_CHECK_MS)
+        } else {
+            timeout_ms
+        };
         let wait = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, timeout_ms) };
         if wait == WAIT_OBJECT_0 || (count == 2 && wait == WAIT_OBJECT_0 + 1) {
             break;
         } else if wait == WAIT_TIMEOUT {
+            if super::check_power(args.ac_only).is_err() {
+                break;
+            }
             continue;
         } else {
             break;
