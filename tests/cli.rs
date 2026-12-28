@@ -400,6 +400,34 @@ fn extend_rejects_invalid_updates_without_replacing_the_worker() {
 }
 
 #[test]
+fn json_status_distinguishes_off_timed_indefinite_and_damaged() {
+    let env = TestEnv::new("status-json");
+    let json = || {
+        let result = env.run(&["status", "--json"]);
+        assert!(result.status.success(), "{}", stderr_str(&result));
+        assert!(result.stderr.is_empty());
+        let line = stdout_str(&result);
+        assert_eq!(line.lines().count(), 1);
+        line
+    };
+    assert!(json().contains(r#""active":false"#));
+    assert!(env.run(&["on"]).status.success());
+    assert!(json().contains(r#""timing":"indefinite""#));
+    assert!(env.run(&["2m"]).status.success());
+    let before = env.read_session();
+    let line = json();
+    assert!(line.contains(r#""timing":"timed""#));
+    assert!(line.contains(r#""request_acquired":true"#));
+    assert_eq!(before, env.read_session());
+    fs::write(env.session_path(), "broken").unwrap();
+    let unknown = json();
+    assert!(unknown.contains(r#""active":true"#));
+    assert!(unknown.contains(r#""timing":"unknown""#));
+    assert!(unknown.contains(r#""request_acquired":null"#));
+    assert_eq!(env.run(&["status", "--json", "-d"]).status.code(), Some(2));
+}
+
+#[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
 

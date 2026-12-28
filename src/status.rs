@@ -55,6 +55,48 @@ fn start_summary_lines(s: &SessionInfo, now: u64) -> Vec<String> {
     ]
 }
 
+pub fn print_json(ctx: &StateContext) {
+    let live = platform::query_live_status(ctx);
+    let session = read_complete_session(ctx).filter(|_| live.active);
+    let power = match platform::query_power_source() {
+        PowerSource::Ac { .. } => "ac",
+        PowerSource::Battery { .. } => "battery",
+        PowerSource::Unknown => "unknown",
+    };
+    let timing = match &session {
+        None if !live.active => "off",
+        None => "unknown",
+        Some(s) if s.deadline_unix.is_some() => "timed",
+        Some(s) if s.watch_pid.is_some() => "process",
+        Some(_) => "indefinite",
+    };
+    let remaining = session
+        .as_ref()
+        .and_then(|s| s.deadline_unix)
+        .map(|end| end.saturating_sub(now_unix()));
+    let pid = session.as_ref().and_then(|s| s.watch_pid);
+    let display = session.as_ref().map(|s| s.display);
+    let acquired = match &session {
+        None if !live.active => "false",
+        Some(_) if live.request_held => "true",
+        _ => "null",
+    };
+    // Only fixed labels, booleans, unsigned numbers and null; no external strings.
+    out!(
+        concat!(
+            r#"{{"active":{},"timing":"{}","display":{},"remaining_seconds":{},"#,
+            r#""power_source":"{}","watch_pid":{},"request_acquired":{}}}"#
+        ),
+        live.active,
+        timing,
+        display.map_or_else(|| "null".to_string(), |v| v.to_string()),
+        remaining.map_or_else(|| "null".to_string(), |v| v.to_string()),
+        power,
+        pid.map_or_else(|| "null".to_string(), |v| v.to_string()),
+        acquired
+    );
+}
+
 pub fn print_status(ctx: &StateContext) {
     let live = platform::query_live_status(ctx);
     let power = platform::query_power_source();

@@ -54,6 +54,7 @@ pub enum Action {
         quiet: bool,
     },
     Status,
+    StatusJson,
     Help,
     Version,
     Uninstall {
@@ -95,6 +96,7 @@ USAGE:
     antidorm extend <duration> [-q]   Add time to an active deadline (max 365 days remaining)
     antidorm off [-q]                 Stop active session
     antidorm status                   Show current session status, power state, and last standby
+    antidorm status --json            Print one JSON object for scripts
     antidorm [options] -- <cmd> ...   Hold awake while <cmd> runs in foreground; exit with its code
     antidorm uninstall [-q]           Stop session, clean state files, and remove default install
     antidorm help | -h | --help       Show this help message
@@ -166,6 +168,7 @@ where
             }
             return Ok(Action::Version);
         }
+        "status" if raw.len() == 2 && raw[1] == "--json" => return Ok(Action::StatusJson),
         "status" => {
             if raw.len() > 1 {
                 return Err(CliError::new(format!(
