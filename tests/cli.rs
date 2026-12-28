@@ -215,7 +215,9 @@ fn start_status_toggle_and_off_twice() {
     assert_eq!(st2.status.code(), Some(0));
     let st2_out = stdout_str(&st2);
     assert!(st2_out.contains("Status:        active"));
-    assert!(st2_out.contains("OS request:    held"));
+    assert!(st2_out.contains("OS request:    requested"));
+    assert!(st2_out.contains("enforcement unverified"));
+    assert!(!st2_out.contains("verified live"));
     assert!(st2_out.contains("Remaining:     until off"));
 
     // Bare `antidorm` toggles off.
@@ -382,6 +384,8 @@ fn flags_only_update_preserves_worker_when_session_is_unreadable() {
         assert_eq!(update.status.code(), Some(1));
         assert!(pid_is_alive(pid));
         assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
+        let status = stdout_str(&env.run(&["status"]));
+        assert!(status.contains("Remaining:     unknown"));
     }
 
     fs::remove_file(&path).unwrap();
@@ -412,7 +416,7 @@ fn corrupt_session_file_then_off_leaves_no_process() {
     assert_eq!(st.status.code(), Some(0));
     let st_out = stdout_str(&st);
     assert!(st_out.contains("Status:        active"), "out={}", st_out);
-    assert!(st_out.contains("OS request:    held"), "out={}", st_out);
+    assert!(st_out.contains("OS request:    unknown"), "out={}", st_out);
 
     let off = env.run(&["off"]);
     assert_eq!(off.status.code(), Some(0), "stderr={}", stderr_str(&off));

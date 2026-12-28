@@ -255,8 +255,8 @@ pub fn read_session(ctx: &StateContext) -> Option<SessionInfo> {
 }
 
 // A truncated record can still parse as an indefinite session. Only inherit
-// settings from a complete worker-written record; keep status/off lenient.
-pub fn read_session_for_update(ctx: &StateContext) -> Option<SessionInfo> {
+// settings or report a deadline from a complete worker-written record.
+pub fn read_complete_session(ctx: &StateContext) -> Option<SessionInfo> {
     let text = fs::read_to_string(ctx.session_path()).ok()?;
     let info = SessionInfo::parse_kv(&text)?;
     (text == info.to_kv_string()).then_some(info)

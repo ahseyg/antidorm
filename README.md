@@ -84,13 +84,13 @@ Durations go up to 365 days. Exit codes: `0` ok, `1` something failed, `2` wrong
 
 The 0.1.1 battery warning below omits the sleep timeout. See [Limits](#limits) for the timing.
 
-`verified live` checks the worker’s signal or helper process, not whether the OS still honors the request.
+The worker or helper is running. This does not prove the OS still honors the request.
 
 ```text
 Status:        active
 Mode:          system+display
 Worker PID:    2752
-OS request:    held (SystemRequired,ExecutionRequired,DisplayRequired; verified live)
+OS request:    requested (SystemRequired,ExecutionRequired,DisplayRequired; enforcement unverified)
 Started:       2026-12-27 19:29:59
 Elapsed:       1s
 Remaining:     1h 59m 59s (until 2026-12-27 21:29:59)

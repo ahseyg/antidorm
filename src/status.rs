@@ -1,11 +1,11 @@
 use crate::platform::{self, PowerSource, StandbyEvent};
-use crate::state::{read_session, SessionInfo, StateContext};
+use crate::state::{read_complete_session, SessionInfo, StateContext};
 use crate::time_util::{format_duration_human, format_local_timestamp, now_unix};
 
 /// Short confirmation after a start or update. Details stay in `antidorm status`.
 pub fn print_start_summary(ctx: &StateContext) {
     let live = platform::query_live_status(ctx);
-    let session = match read_session(ctx) {
+    let session = match read_complete_session(ctx) {
         Some(s) if live.active && live.request_held => s,
         // Something is off: show everything instead of a reassuring summary.
         _ => return print_status(ctx),
@@ -67,7 +67,7 @@ pub fn print_status(ctx: &StateContext) {
         return;
     }
 
-    let session = read_session(ctx);
+    let session = read_complete_session(ctx);
     let now = now_unix();
 
     out!("Status:        active");
@@ -84,16 +84,14 @@ pub fn print_status(ctx: &StateContext) {
         out!("Mode:          {}", mode);
         out!("Worker PID:    {}", s.pid);
 
-        let held_desc = if live.request_held {
-            if s.requests.is_empty() {
-                "held (verified live)".to_string()
-            } else {
-                format!("held ({}; verified live)", s.requests)
-            }
+        if live.request_held && !s.requests.is_empty() {
+            out!(
+                "OS request:    requested ({}; enforcement unverified)",
+                s.requests
+            );
         } else {
-            "NOT held (live check failed)".to_string()
-        };
-        out!("OS request:    {}", held_desc);
+            out!("OS request:    unknown (no live request confirmation)");
+        }
 
         out!("Started:       {}", format_local_timestamp(s.started_unix));
         let elapsed = now.saturating_sub(s.started_unix);
@@ -133,14 +131,7 @@ pub fn print_status(ctx: &StateContext) {
         } else {
             out!("Worker PID:    unknown");
         }
-        out!(
-            "OS request:    {}",
-            if live.request_held {
-                "held (verified live)"
-            } else {
-                "NOT held (live check failed)"
-            }
-        );
+        out!("OS request:    unknown (session data unavailable)");
         out!("Started:       unknown");
         out!("Elapsed:       unknown");
         out!("Remaining:     unknown");

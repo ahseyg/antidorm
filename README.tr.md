@@ -84,13 +84,13 @@ Süre en fazla 365 gün olabilir. Çıkış kodları: `0` başarılı, `1` hata 
 
 Aşağıdaki 0.1.1 pil uyarısı uyku zaman aşımını hesaba katmıyor. Beş dakika, sistemin uyku zaman aşımı dolunca başlar.
 
-`verified live`, arka plan sürecinin sinyalini veya yardımcı süreci kontrol eder. İşletim sisteminin isteği hâlâ uyguladığını doğrulamaz.
+Çalışan süreç görülebiliyor. Bu, işletim sisteminin isteği hâlâ uyguladığını kanıtlamaz.
 
 ```text
 Status:        active
 Mode:          system+display
 Worker PID:    2752
-OS request:    held (SystemRequired,ExecutionRequired,DisplayRequired; verified live)
+OS request:    requested (SystemRequired,ExecutionRequired,DisplayRequired; enforcement unverified)
 Started:       2026-12-27 19:29:59
 Elapsed:       1s
 Remaining:     1h 59m 59s (until 2026-12-27 21:29:59)

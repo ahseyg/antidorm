@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use crate::cli::{help_text, parse_args, Action, StartSettings, TimingSpec};
 use crate::platform::SpawnRequest;
-use crate::state::{read_session_for_update, StateContext};
+use crate::state::{read_complete_session, StateContext};
 use crate::time_util::{next_local_occurrence_unix, now_unix};
 
 const EXIT_OK: u8 = 0;
@@ -153,7 +153,7 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
 
     let req = if settings.flags_only && live.active {
         // Flags-only update: change mode, keep existing deadline, watched PID, and start time.
-        let session = read_session_for_update(&ctx).ok_or_else(|| {
+        let session = read_complete_session(&ctx).ok_or_else(|| {
             "cannot read existing session settings; specify a duration or run `antidorm off`"
                 .to_string()
         })?;
