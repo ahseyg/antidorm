@@ -38,6 +38,11 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
+      - name: Check Windows package manifests
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tests/package-windows.ps1
+
       - name: Install script (Windows)
         if: runner.os == 'Windows'
         shell: powershell
