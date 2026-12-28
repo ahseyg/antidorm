@@ -491,6 +491,33 @@ fn quick_status_is_silent_or_one_line_and_never_updates() {
 }
 
 #[test]
+fn timed_foreground_preserves_exit_code_and_background_session() {
+    let env = TestEnv::new("timed-foreground");
+    assert!(env.run(&["2m"]).status.success());
+    let before = env.read_session();
+    #[cfg(windows)]
+    let args = ["1s", "--", "cmd", "/D", "/C", "set /p line= >nul & exit 42"];
+    #[cfg(unix)]
+    let args = ["1s", "--", "sh", "-c", "read line; exit 42"];
+    let mut child = Command::new(bin_path())
+        .args(args)
+        .env("ANTIDORM_STATE_DIR", &env.state_dir)
+        .env("ANTIDORM_INSTANCE", &env.instance)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    thread::sleep(Duration::from_millis(1500));
+    let still_running = child.try_wait().unwrap().is_none();
+    drop(child.stdin.take());
+    let status = child.wait().unwrap();
+    assert!(still_running);
+    assert_eq!(status.code(), Some(42));
+    assert_eq!(env.read_session(), before);
+}
+
+#[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
 
@@ -669,7 +696,7 @@ fn bad_inputs_return_exit_code_2() {
         &["--pid", "0"],
         &["--pid", "notanumber"],
         &["--"],
-        &["10m", "--", "echo", "hi"],
+        &["10m", "5m", "--", "echo", "hi"],
         &["status", "extra"],
     ];
 

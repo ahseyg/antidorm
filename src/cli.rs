@@ -23,6 +23,7 @@ pub struct StartSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunCommandArgs {
+    pub duration_secs: Option<u64>,
     pub display: bool,
     pub away: bool,
     pub quiet: bool,
@@ -103,7 +104,8 @@ USAGE:
     antidorm status --short           Print a single line about the background session
     antidorm is-active                Silent check: exit 0 for active, 1 for off
     antidorm doctor                   Inspect power settings and platform limits (read-only)
-    antidorm [options] -- <cmd> ...   Hold awake while <cmd> runs in foreground; exit with its code
+    antidorm [duration] [options] -- <cmd> ...
+        Hold while the command runs. A duration limits only the hold, not the command.
     antidorm uninstall [-q]           Stop session, clean state files, and remove default install
     antidorm help | -h | --help       Show this help message
     antidorm version | -v | --version Show version
@@ -380,6 +382,7 @@ fn parse_foreground_args(before: &[String], after: &[String]) -> Result<Action, 
     let mut away = false;
     let mut quiet = false;
 
+    let mut duration_secs = None;
     for arg in before {
         match arg.as_str() {
             "-d" | "--display" => display = true,
@@ -412,6 +415,9 @@ fn parse_foreground_args(before: &[String], after: &[String]) -> Result<Action, 
                     }
                 }
             }
+            s if !s.starts_with('-') && duration_secs.is_none() => {
+                duration_secs = Some(parse_duration_secs(s)?);
+            }
             other => {
                 return Err(CliError::new(format!(
                     "argument '{}' is not allowed before '--'",
@@ -422,6 +428,7 @@ fn parse_foreground_args(before: &[String], after: &[String]) -> Result<Action, 
     }
 
     Ok(Action::RunForeground(RunCommandArgs {
+        duration_secs,
         display,
         away,
         quiet,
@@ -823,6 +830,7 @@ mod tests {
         assert_eq!(
             act,
             Action::RunForeground(RunCommandArgs {
+                duration_secs: None,
                 display: true,
                 away: false,
                 quiet: false,
@@ -840,7 +848,7 @@ mod tests {
         assert!(parse_args(["off", "10m"]).is_err());
         assert!(parse_args(["status", "extra"]).is_err());
         assert!(parse_args(["--"]).is_err());
-        assert!(parse_args(["10m", "--", "echo", "hi"]).is_err());
+        assert!(parse_args(["10m", "5m", "--", "echo", "hi"]).is_err());
         assert!(parse_args(["--pid", "0"]).is_err());
         assert!(parse_args(["--pid", "abc"]).is_err());
         assert!(parse_args(["--until"]).is_err());

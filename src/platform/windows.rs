@@ -643,13 +643,11 @@ unsafe extern "system" fn console_ctrl_handler(_ctrl_type: u32) -> i32 {
     1
 }
 
-pub fn run_foreground(
-    display: bool,
-    away: bool,
-    program: &str,
-    args: &[String],
-) -> Result<i32, String> {
-    let _hold = PowerHold::acquire(display, away)?;
+pub fn run_foreground(fg: &crate::cli::RunCommandArgs) -> Result<i32, String> {
+    let program = &fg.program;
+    let args = &fg.args;
+    let limit = fg.duration_secs.map(Duration::from_secs);
+    let hold = PowerHold::acquire(fg.display, fg.away)?;
     CTRL_RECEIVED.store(false, Ordering::SeqCst);
     unsafe {
         SetConsoleCtrlHandler(Some(console_ctrl_handler), 1);
@@ -660,8 +658,7 @@ pub fn run_foreground(
         .spawn()
         .map_err(|e| format!("failed to start '{}': {}", program, e))?;
 
-    let status = child
-        .wait()
+    let status = super::with_hold(hold, limit, || child.wait())
         .map_err(|e| format!("failed waiting for '{}': {}", program, e))?;
 
     unsafe {

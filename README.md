@@ -52,6 +52,7 @@ If you do not want to run a script, download the file from [Releases](https://gi
 It runs in the background and `antidorm off` stops it. `antidorm` alone switches it off if it is on, and on (until you stop it) if it is off.
 
 - Durations look like `30s`, `45`, `90m`, `1.5h`, `1h30m` or `2d`. A plain number means minutes.
+- `antidorm 4h -- python train.py` releases the sleep request when the command exits or four hours pass, whichever comes first. It never stops the command at the deadline and still returns its exit code.
 - `antidorm status --short` prints one line. `antidorm is-active` is silent: 0 for a running background worker, 1 when off. Neither checks OS enforcement.
 - `antidorm doctor` checks the background session and platform limits without starting a session. Windows shows Modern Standby support and active plan timeouts for the current power source. Linux and macOS check the helper on PATH, not permission to prevent sleep.
 - `antidorm status --json` prints one object for the background session. `timing` is `off`, `timed`, `process`, `indefinite` or `unknown`. `remaining_seconds`, `watch_pid` and `display` are `null` when unavailable. `request_acquired` reports a live signal, not OS enforcement; `null` means unconfirmed.

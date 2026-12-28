@@ -133,7 +133,7 @@ fn run(action: Action) -> Result<u8, String> {
                     eprintln!("{}", warn);
                 }
             }
-            let code = platform::run_foreground(fg.display, fg.away, &fg.program, &fg.args)?;
+            let code = platform::run_foreground(&fg)?;
             // Exit directly: `ExitCode` is 8-bit and would turn a child's 256 into success.
             // The power hold is already released when `run_foreground` returns.
             std::process::exit(code)

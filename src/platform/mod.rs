@@ -77,13 +77,44 @@ pub fn run_hold_pipe() -> i32 {
     imp::run_hold_pipe()
 }
 
-pub fn run_foreground(
-    display: bool,
-    away: bool,
-    program: &str,
-    args: &[String],
-) -> Result<i32, String> {
-    imp::run_foreground(display, away, program, args)
+pub fn run_foreground(fg: &crate::cli::RunCommandArgs) -> Result<i32, String> {
+    imp::run_foreground(fg)
+}
+
+// The hold may be thread-affine. Keep it here and only move the wait to a
+// scoped thread. A timeout releases the hold, never the child or its exit code.
+fn with_hold<T: Send>(
+    hold: impl Sized,
+    limit: Option<Duration>,
+    wait: impl FnOnce() -> T + Send,
+) -> T {
+    let Some(limit) = limit else {
+        return wait();
+    };
+    thread::scope(|scope| {
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let waiter = scope.spawn(move || {
+            let result = wait();
+            drop(done);
+            result
+        });
+        let _ = finished.recv_timeout(limit);
+        drop(hold);
+        waiter.join().expect("command wait thread panicked")
+    })
+}
+
+#[test]
+fn timeout_releases_the_hold_before_the_command_returns() {
+    let (hold, released) = std::sync::mpsc::channel::<()>();
+    let code = with_hold(hold, Some(Duration::from_millis(10)), move || {
+        assert_eq!(
+            released.recv_timeout(Duration::from_secs(2)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+        42
+    });
+    assert_eq!(code, 42);
 }
 
 pub fn process_exists(pid: u32) -> bool {

@@ -831,20 +831,17 @@ fn open_pid_watcher(_pid: u32) -> Option<OwnedFd> {
     None
 }
 
-pub fn run_foreground(
-    display: bool,
-    _away: bool,
-    program: &str,
-    args: &[String],
-) -> Result<i32, String> {
-    let _inhibitor = UnixInhibitor::acquire(display)?;
+pub fn run_foreground(fg: &crate::cli::RunCommandArgs) -> Result<i32, String> {
+    let program = &fg.program;
+    let args = &fg.args;
+    let limit = fg.duration_secs.map(Duration::from_secs);
+    let hold = UnixInhibitor::acquire(fg.display)?;
     let mut child = Command::new(program)
         .args(args)
         .spawn()
         .map_err(|e| format!("failed to start '{}': {}", program, e))?;
 
-    let status = child
-        .wait()
+    let status = super::with_hold(hold, limit, || child.wait())
         .map_err(|e| format!("failed waiting for '{}': {}", program, e))?;
 
     if let Some(code) = status.code() {
