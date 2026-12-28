@@ -52,6 +52,7 @@ Betik çalıştırmak istemezsen dosyayı [Releases](https://github.com/ahseyg/a
 Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazarsan açıksa kapanır; kapalıysa açılır ve sen kapatana kadar açık kalır.
 
 - Süre `30s`, `45`, `90m`, `1.5h`, `1h30m` veya `2d` gibi yazılır. Yalnız sayı dakika demektir.
+- `antidorm extend 30m` mevcut bitişe 30 dakika ekler. Ekran ayarı ve izlenen süreç korunur. Bitiş zamanı olmayan oturum uzatılamaz. Kalan süre en fazla 365 gün olabilir.
 - `-d` eklemezsen ekran kapanabilir.
 - Zaten açıkken `antidorm -d` yazarsan bitiş saati değişmez, ekran da açık kalır. `antidorm 3h` ise o andan başlayarak üç saatlik yeni bir süre başlatır; ekran da açık kalsın istiyorsan `-d` seçeneğini yeniden ekle.
 - `antidorm -- <komut>` terminalde kalır, komutla birlikte biter ve onun çıkış kodunu döndürür. `status` ve `off` bunu görmez. Windows'ta `npm` yerine `npm.cmd` yaz; öbür `.cmd` ve `.bat` komutları için de aynısı geçerli.

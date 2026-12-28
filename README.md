@@ -52,6 +52,7 @@ If you do not want to run a script, download the file from [Releases](https://gi
 It runs in the background and `antidorm off` stops it. `antidorm` alone switches it off if it is on, and on (until you stop it) if it is off.
 
 - Durations look like `30s`, `45`, `90m`, `1.5h`, `1h30m` or `2d`. A plain number means minutes.
+- `antidorm extend 30m` adds 30 minutes to a running timer, preserving display mode and any watched process. It requires a deadline and allows at most 365 days remaining.
 - The screen may turn off unless you add `-d`.
 - While it is on, `antidorm -d` keeps the end time and also keeps the screen on. `antidorm 3h` starts over with three hours from now, so add `-d` again if you want the screen on.
 - `antidorm -- <command>` stays in the terminal, ends with the command and returns its exit code. `status` and `off` do not see it. On Windows, write `npm.cmd` instead of `npm`; the same goes for other `.cmd` and `.bat` commands.

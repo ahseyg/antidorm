@@ -349,6 +349,57 @@ fn failed_replacement_reports_loss_of_previous_session() {
 }
 
 #[test]
+fn extend_preserves_session_settings_and_watched_process() {
+    let env = TestEnv::new("extend");
+    let mut child = ChildGuard::spawn_blocker();
+    let pid = child.id().to_string();
+    let mut args = vec!["10m", "--pid", &pid];
+    if !cfg!(target_os = "linux") {
+        args.push("-d");
+    }
+    assert!(env.run(&args).status.success());
+    let before = env.read_session();
+    let result = env.run(&["extend", "1h30m", "-q"]);
+    assert!(result.status.success(), "{}", stderr_str(&result));
+    assert!(result.stdout.is_empty());
+    let after = env.read_session();
+    for key in ["watch_pid", "display", "away", "started_unix"] {
+        assert_eq!(before[key], after[key]);
+    }
+    assert_eq!(
+        after["deadline_unix"].parse::<u64>().unwrap(),
+        before["deadline_unix"].parse::<u64>().unwrap() + 5400
+    );
+    child.stop();
+    let path = env.session_path();
+    assert!(wait_until(Duration::from_secs(5), || !path.exists()));
+}
+
+#[test]
+fn extend_rejects_invalid_updates_without_replacing_the_worker() {
+    let env = TestEnv::new("extend-invalid");
+    assert_eq!(env.run(&["extend", "10m"]).status.code(), Some(1));
+    assert!(!env.session_path().exists());
+    for args in [
+        vec!["extend"],
+        vec!["extend", "0s"],
+        vec!["extend", "1m", "-d"],
+    ] {
+        assert_eq!(env.run(&args).status.code(), Some(2));
+    }
+    for mode in ["on", "2m"] {
+        assert!(env.run(&[mode]).status.success());
+        let before = env.read_session();
+        assert_eq!(env.run(&["extend", "365d"]).status.code(), Some(1));
+        assert_eq!(env.read_session(), before);
+    }
+    let pid = env.read_session()["pid"].parse().unwrap();
+    fs::write(env.session_path(), "broken").unwrap();
+    assert_eq!(env.run(&["extend", "1m"]).status.code(), Some(1));
+    assert!(pid_is_alive(pid));
+}
+
+#[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
 

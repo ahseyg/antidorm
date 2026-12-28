@@ -46,6 +46,10 @@ pub enum Action {
         quiet: bool,
     },
     StartOrUpdate(StartSettings),
+    Extend {
+        seconds: u64,
+        quiet: bool,
+    },
     Off {
         quiet: bool,
     },
@@ -88,6 +92,7 @@ USAGE:
     antidorm                          Toggle keep-awake session (start indefinitely / stop)
     antidorm <duration> [options]     Keep awake for duration (e.g. 2h, 90m, 1h30m, 45, 1.5h, 30s)
     antidorm on [duration] [options]  Start or update session (indefinite if no duration given)
+    antidorm extend <duration> [-q]   Add time to an active deadline (max 365 days remaining)
     antidorm off [-q]                 Stop active session
     antidorm status                   Show current session status, power state, and last standby
     antidorm [options] -- <cmd> ...   Hold awake while <cmd> runs in foreground; exit with its code
@@ -108,7 +113,7 @@ DURATION FORMAT:
     Examples: 30s, 45, 90m, 1.5h, 1h30m, 2h15m30s. Max: 365 days.
 
 UPDATING AN ACTIVE SESSION:
-    Running any command with settings updates the active session without stopping it.
+    A new duration replaces the deadline. Use extend to add time instead.
     Flags-only commands (e.g. `antidorm -d`) change the mode while keeping the current
     deadline and watched PID. Only bare `antidorm` and `antidorm off` stop a session."
 }
@@ -169,6 +174,17 @@ where
                 )));
             }
             return Ok(Action::Status);
+        }
+        "extend" => {
+            let quiet = match &raw[1..] {
+                [_] => false,
+                [_, flag] if matches!(flag.as_str(), "-q" | "--quiet") => true,
+                _ => return Err(CliError::new("usage: antidorm extend <duration> [-q]")),
+            };
+            return Ok(Action::Extend {
+                seconds: parse_duration_secs(&raw[1])?,
+                quiet,
+            });
         }
         "off" => {
             let mut quiet = false;

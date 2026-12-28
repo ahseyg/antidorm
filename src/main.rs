@@ -93,6 +93,23 @@ fn run(action: Action) -> Result<u8, String> {
             }
             Ok(EXIT_OK)
         }
+        Action::Extend { seconds, quiet } => {
+            let ctx = StateContext::from_env()?;
+            if !platform::query_live_status(&ctx).active {
+                return Err("no active session to extend".to_string());
+            }
+            let now = now_unix();
+            let mut req = existing_request(&ctx, now)?;
+            let deadline = req
+                .deadline_unix
+                .ok_or("cannot extend a session without a deadline")?;
+            let next = deadline
+                .checked_add(seconds)
+                .filter(|end| end - now <= cli::MAX_DURATION_SECS)
+                .ok_or("cannot extend beyond 365 days from now")?;
+            req.deadline_unix = Some(next);
+            apply_request(&ctx, &req, true, quiet)
+        }
         Action::StartOrUpdate(settings) => handle_start_or_update(settings),
         Action::RunForeground(fg) => {
             if fg.away && !fg.quiet {
@@ -139,6 +156,33 @@ fn run(action: Action) -> Result<u8, String> {
     }
 }
 
+fn existing_request(ctx: &StateContext, now: u64) -> Result<SpawnRequest, String> {
+    let session = read_complete_session(ctx).ok_or_else(|| {
+        "cannot read existing session settings; specify a duration or run `antidorm off`"
+            .to_string()
+    })?;
+    let started_unix = session.started_unix;
+    let deadline_unix = session.deadline_unix;
+    let watch_pid = session.watch_pid;
+    if let Some(dl) = deadline_unix {
+        if dl <= now {
+            return Err("existing session deadline has already passed".to_string());
+        }
+    }
+    if let Some(wpid) = watch_pid {
+        if !platform::process_exists(wpid) {
+            return Err(format!("watched process {} has already exited", wpid));
+        }
+    }
+    Ok(SpawnRequest {
+        started_unix,
+        deadline_unix,
+        watch_pid,
+        display: session.display,
+        away: session.away,
+    })
+}
+
 fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
     let ctx = StateContext::from_env()?;
 
@@ -153,29 +197,10 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
 
     let req = if settings.flags_only && live.active {
         // Flags-only update: change mode, keep existing deadline, watched PID, and start time.
-        let session = read_complete_session(&ctx).ok_or_else(|| {
-            "cannot read existing session settings; specify a duration or run `antidorm off`"
-                .to_string()
-        })?;
-        let started_unix = session.started_unix;
-        let deadline_unix = session.deadline_unix;
-        let watch_pid = session.watch_pid;
-        if let Some(dl) = deadline_unix {
-            if dl <= now {
-                return Err("existing session deadline has already passed".to_string());
-            }
-        }
-        if let Some(wpid) = watch_pid {
-            if !platform::process_exists(wpid) {
-                return Err(format!("watched process {} has already exited", wpid));
-            }
-        }
         SpawnRequest {
-            started_unix,
-            deadline_unix,
-            watch_pid,
             display: settings.display,
             away: settings.away,
+            ..existing_request(&ctx, now)?
         }
     } else {
         // Full new setting (or starting fresh when inactive).
@@ -198,6 +223,15 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
         }
     };
 
+    apply_request(&ctx, &req, live.active, settings.quiet)
+}
+
+fn apply_request(
+    ctx: &StateContext,
+    req: &SpawnRequest,
+    active: bool,
+    quiet: bool,
+) -> Result<u8, String> {
     // Validate Linux -d before disturbing any active session.
     #[cfg(target_os = "linux")]
     if req.display {
@@ -207,18 +241,18 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
         );
     }
 
-    let stopped = if live.active {
+    let stopped = if active {
         // Reject known storage failures before giving up the current hold.
         ctx.ensure_dir()?;
         if ctx.session_path().is_dir() {
             return Err("cannot replace session file: path is a directory".to_string());
         }
-        platform::stop_worker(&ctx)?
+        platform::stop_worker(ctx)?
     } else {
         false
     };
 
-    if let Err(err) = platform::start_worker(&ctx, &req) {
+    if let Err(err) = platform::start_worker(ctx, req) {
         return Err(if stopped {
             format!("previous session stopped; replacement failed: {err}")
         } else {
@@ -226,8 +260,8 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
         });
     }
 
-    if !settings.quiet {
-        status::print_start_summary(&ctx);
+    if !quiet {
+        status::print_start_summary(ctx);
     }
     Ok(EXIT_OK)
 }
