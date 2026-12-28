@@ -207,11 +207,24 @@ fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
         );
     }
 
-    if live.active {
-        platform::stop_worker(&ctx)?;
-    }
+    let stopped = if live.active {
+        // Reject known storage failures before giving up the current hold.
+        ctx.ensure_dir()?;
+        if ctx.session_path().is_dir() {
+            return Err("cannot replace session file: path is a directory".to_string());
+        }
+        platform::stop_worker(&ctx)?
+    } else {
+        false
+    };
 
-    platform::start_worker(&ctx, &req)?;
+    if let Err(err) = platform::start_worker(&ctx, &req) {
+        return Err(if stopped {
+            format!("previous session stopped; replacement failed: {err}")
+        } else {
+            err
+        });
+    }
 
     if !settings.quiet {
         status::print_start_summary(&ctx);

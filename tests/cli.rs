@@ -285,6 +285,64 @@ fn update_never_turns_off_and_flags_only_keeps_deadline() {
     assert_eq!(s4["display"], "false");
 }
 
+#[cfg(windows)]
+#[test]
+fn invalid_state_directory_does_not_stop_active_worker() {
+    let env = TestEnv::new("update-path");
+    assert!(env.run(&["2m", "-q"]).status.success());
+    let before = env.read_session();
+    let pid = before["pid"].parse().unwrap();
+    // Windows coordinates by instance, independently of the storage path.
+    let blocked = env.state_dir.join("not-a-directory");
+    fs::write(&blocked, "file").unwrap();
+    let update = Command::new(bin_path())
+        .arg("3m")
+        .env("ANTIDORM_STATE_DIR", blocked)
+        .env("ANTIDORM_INSTANCE", &env.instance)
+        .output()
+        .unwrap();
+    assert_eq!(update.status.code(), Some(1));
+    assert!(stderr_str(&update).contains("failed to create state directory"));
+    assert!(pid_is_alive(pid));
+    assert_eq!(before, env.read_session());
+}
+
+#[test]
+fn directory_at_session_path_does_not_stop_active_worker() {
+    let env = TestEnv::new("failed-replace");
+    assert!(env.run(&["2m", "-q"]).status.success());
+    let pid = env.read_session()["pid"].parse().unwrap();
+    // A directory cannot be replaced by the new worker's atomic file rename.
+    fs::remove_file(env.session_path()).unwrap();
+    fs::create_dir(env.session_path()).unwrap();
+    let update = env.run(&["3m", "-q"]);
+    assert_eq!(update.status.code(), Some(1));
+    assert!(stderr_str(&update).contains("path is a directory"));
+    assert!(pid_is_alive(pid));
+    assert!(env.session_path().is_dir());
+}
+
+#[cfg(windows)]
+#[test]
+fn failed_replacement_reports_loss_of_previous_session() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let env = TestEnv::new("locked-replace");
+    assert!(env.run(&["2m", "-q"]).status.success());
+    let pid = env.read_session()["pid"].parse().unwrap();
+    // Allow reads and writes, but not deletion or atomic replacement.
+    let _lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3)
+        .open(env.session_path())
+        .unwrap();
+    let update = env.run(&["3m", "-q"]);
+    assert_eq!(update.status.code(), Some(1));
+    assert!(stderr_str(&update).contains("previous session stopped"));
+    assert!(wait_until(Duration::from_secs(3), || !pid_is_alive(pid)));
+    assert!(stdout_str(&env.run(&["status"])).contains("Status:        off"));
+}
+
 #[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
