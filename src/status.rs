@@ -55,6 +55,27 @@ fn start_summary_lines(s: &SessionInfo, now: u64) -> Vec<String> {
     ]
 }
 
+pub fn print_short(ctx: &StateContext) {
+    if !platform::query_live_status(ctx).active {
+        out!("off");
+        return;
+    }
+    let Some(s) = read_complete_session(ctx) else {
+        out!("active (details unknown)");
+        return;
+    };
+    let time = s.deadline_unix.map(|end| {
+        let left = format_duration_human(end.saturating_sub(now_unix()));
+        format!("{left} left")
+    });
+    match (time, s.watch_pid) {
+        (Some(t), Some(pid)) => out!("active: {t} or until PID {pid} exits"),
+        (Some(t), None) => out!("active: {t}"),
+        (None, Some(pid)) => out!("active until PID {pid} exits"),
+        (None, None) => out!("active until off"),
+    }
+}
+
 pub fn print_json(ctx: &StateContext) {
     let live = platform::query_live_status(ctx);
     let session = read_complete_session(ctx).filter(|_| live.active);

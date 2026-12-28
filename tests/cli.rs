@@ -454,6 +454,43 @@ fn doctor_is_read_only_and_reports_platform_limits_even_when_off() {
 }
 
 #[test]
+fn quick_status_is_silent_or_one_line_and_never_updates() {
+    let env = TestEnv::new("quick-status");
+    let active = |code| {
+        let out = env.run(&["is-active"]);
+        assert_eq!(out.status.code(), Some(code));
+        assert!(out.stdout.is_empty() && out.stderr.is_empty());
+    };
+    let short = || {
+        let out = env.run(&["status", "--short"]);
+        assert!(out.status.success());
+        let text = stdout_str(&out);
+        assert_eq!(text.lines().count(), 1);
+        text.trim().to_string()
+    };
+    active(1);
+    assert_eq!(short(), "off");
+    assert!(env.run(&["on"]).status.success());
+    active(0);
+    assert_eq!(short(), "active until off");
+    let child = ChildGuard::spawn_blocker();
+    let pid = child.id().to_string();
+    assert!(env.run(&["2m", "--pid", &pid]).status.success());
+    let before = env.read_session();
+    let summary = short();
+    assert!(summary.contains("left") && summary.contains(&pid));
+    for args in [["is-active", "-d"], ["status", "-q"]] {
+        assert_eq!(env.run(&args).status.code(), Some(2));
+    }
+    assert_eq!(env.read_session(), before);
+    fs::write(env.session_path(), "damaged").unwrap();
+    active(0);
+    assert_eq!(short(), "active (details unknown)");
+    assert!(env.run(&["off"]).status.success());
+    active(1);
+}
+
+#[test]
 fn expiry_stops_worker() {
     let env = TestEnv::new("expiry");
 

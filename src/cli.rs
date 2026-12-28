@@ -55,6 +55,8 @@ pub enum Action {
     },
     Status,
     StatusJson,
+    StatusShort,
+    IsActive,
     Doctor,
     Help,
     Version,
@@ -98,6 +100,8 @@ USAGE:
     antidorm off [-q]                 Stop active session
     antidorm status                   Show current session status, power state, and last standby
     antidorm status --json            Print one JSON object for scripts
+    antidorm status --short           Print a single line about the background session
+    antidorm is-active                Silent check: exit 0 for active, 1 for off
     antidorm doctor                   Inspect power settings and platform limits (read-only)
     antidorm [options] -- <cmd> ...   Hold awake while <cmd> runs in foreground; exit with its code
     antidorm uninstall [-q]           Stop session, clean state files, and remove default install
@@ -173,6 +177,9 @@ where
         "status" if raw.len() == 2 && raw[1] == "--json" => return Ok(Action::StatusJson),
         "doctor" if raw.len() == 1 => return Ok(Action::Doctor),
         "doctor" => return Err(CliError::new("doctor takes no arguments")),
+        "status" if raw.len() == 2 && raw[1] == "--short" => return Ok(Action::StatusShort),
+        "is-active" if raw.len() == 1 => return Ok(Action::IsActive),
+        "is-active" => return Err(CliError::new("is-active takes no arguments")),
         "status" => {
             if raw.len() > 1 {
                 return Err(CliError::new(format!(

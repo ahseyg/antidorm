@@ -57,6 +57,14 @@ fn run(action: Action) -> Result<u8, String> {
             status::print_doctor(&StateContext::from_env()?);
             Ok(EXIT_OK)
         }
+        Action::IsActive => {
+            let live = platform::query_live_status(&StateContext::from_env()?);
+            Ok(u8::from(!live.active))
+        }
+        Action::StatusShort => {
+            status::print_short(&StateContext::from_env()?);
+            Ok(EXIT_OK)
+        }
         Action::StatusJson => {
             status::print_json(&StateContext::from_env()?);
             Ok(EXIT_OK)

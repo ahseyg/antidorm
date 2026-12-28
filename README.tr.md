@@ -52,6 +52,7 @@ Betik çalıştırmak istemezsen dosyayı [Releases](https://github.com/ahseyg/a
 Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazarsan açıksa kapanır; kapalıysa açılır ve sen kapatana kadar açık kalır.
 
 - Süre `30s`, `45`, `90m`, `1.5h`, `1h30m` veya `2d` gibi yazılır. Yalnız sayı dakika demektir.
+- `antidorm status --short` tek satır yazar. `antidorm is-active` sessizdir: arka plan süreci çalışıyorsa 0, kapalıysa 1 döner. Bunlar işletim sisteminin isteği uyguladığını doğrulamaz.
 - `antidorm doctor` oturum başlatmadan durumu ve platform sınırlarını gösterir. Windows’ta Modern Standby desteğini ve mevcut güç kaynağı için etkin planın sürelerini okur. Linux ve macOS’ta yardımcı programı PATH üzerinde arar, uyku engelleme iznini sınamaz.
 - `antidorm status --json` arka plan oturumunu tek JSON nesnesi olarak verir. `timing`: `off`, `timed`, `process`, `indefinite` veya `unknown`. `remaining_seconds`, `watch_pid` ve `display` bilinmiyorsa `null` olur. `request_acquired` işletim sisteminin davranışını değil canlı sinyali gösterir; `null` doğrulanamadı demektir.
 - `antidorm extend 30m` mevcut bitişe 30 dakika ekler. Ekran ayarı ve izlenen süreç korunur. Bitiş zamanı olmayan oturum uzatılamaz. Kalan süre en fazla 365 gün olabilir.
