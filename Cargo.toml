@@ -8,6 +8,19 @@ repository = "https://github.com/ahseyg/antidorm"
 readme = "README.md"
 keywords = ["cli", "power", "awake", "caffeinate", "sleep"]
 categories = ["command-line-utilities"]
+include = [
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+    "/.cargo/config.toml",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/README*.md",
+    "/CHANGELOG.md",
+    "/docs/benchmarks.md",
+    "/docs/how-it-works.md",
+    "/docs/assets/banner.png",
+    "/docs/assets/session.png",
+]
 
 [[bin]]
 name = "antidorm"
