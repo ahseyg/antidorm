@@ -59,7 +59,7 @@ It runs in the background and `antidorm off` stops it. `antidorm` alone switches
 ## Limits
 
 - Closing the lid, pressing the power button and choosing Sleep yourself work as usual. antidorm does not block them.
-- **Laptops on battery:** on the many recent Windows laptops that use Modern Standby, antidorm works for at most 5 minutes on battery. That is a Windows rule. Keep the laptop plugged in.
+- **Windows Modern Standby on battery:** Windows ends system and execution requests [5 minutes after the system sleep timeout expires](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest), not 5 minutes after you start antidorm. Plug in for long tasks.
 - **Linux:** needs systemd. `-d` does not work yet. Over SSH, or from cron or a service, the system may not let antidorm keep it awake; antidorm then prints an error.
 - The files are not code signed, so Windows may warn you if you download the `.exe` in a browser.
 
@@ -81,6 +81,8 @@ Durations go up to 365 days. Exit codes: `0` ok, `1` something failed, `2` wrong
 
 <details>
 <summary>Full output of antidorm status</summary>
+
+The 0.1.1 battery warning below omits the sleep timeout. See [Limits](#limits) for the timing.
 
 ```text
 Status:        active

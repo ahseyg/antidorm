@@ -59,7 +59,7 @@ Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazar
 ## Sınırlar
 
 - Kapağı kapatmak, güç düğmesine basmak ve Uyku'yu kendin seçmek her zamanki gibi çalışır; antidorm bunları engellemez.
-- **Pildeki dizüstüler:** Modern Standby kullanan birçok yeni Windows dizüstünde antidorm pildeyken en fazla 5 dakika etkili olur. Bu, Windows'un kuralıdır. Bilgisayarı prize takılı tut.
+- **Windows Modern Standby ve pil:** Windows, sistemi ve işlemi uyanık tutma isteklerini [sistemin uyku zaman aşımı dolduktan 5 dakika sonra](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest) sonlandırır. Süre antidorm başladığında başlamaz. Uzun işler için bilgisayarı prize tak.
 - **Linux:** systemd gerekir. `-d` henüz çalışmaz. SSH, cron veya bir servis üzerinden çalıştırırsan sistem izin vermeyebilir; antidorm bunu hata olarak yazar.
 - Dosyalarda kod imzası yok; `.exe` dosyasını tarayıcıdan indirirsen Windows uyarı gösterebilir.
 
@@ -81,6 +81,8 @@ Süre en fazla 365 gün olabilir. Çıkış kodları: `0` başarılı, `1` hata 
 
 <details>
 <summary>antidorm status çıktısının tamamı</summary>
+
+Aşağıdaki 0.1.1 pil uyarısı uyku zaman aşımını hesaba katmıyor. Beş dakika, sistemin uyku zaman aşımı dolunca başlar.
 
 ```text
 Status:        active
