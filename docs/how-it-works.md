@@ -10,6 +10,12 @@ Single-instance coordination and liveness use OS objects rather than trusting PI
 - **Linux (experimental):** Detached worker (`setsid`) holds an `flock` lock file and spawns `systemd-inhibit --what=idle:sleep --mode=block` tied to the worker's lifetime via `PR_SET_PDEATHSIG` and a pipe. Stopping sends `SIGTERM` only while the lock is held. `--pid` uses `pidfd_open` when available. Power comes from `/sys/class/power_supply`; last standby from `journalctl -t systemd-sleep`. State dir: `$XDG_STATE_HOME/antidorm` (fallback `~/.local/state/antidorm`).
 - **macOS (experimental):** Detached worker (`setsid`) holds an `flock` lock file and runs `caffeinate -i -s` (plus `-d` for display) with `-w <worker pid>`. `--pid` uses `kqueue` (`EVFILT_PROC`). Power and last standby come from `pmset`. State dir: `~/Library/Application Support/antidorm`.
 
+## When a hold ends
+
+A timed foreground command waits for its child on a scoped thread. The original thread releases the request on timeout or child exit, then returns the child’s actual exit code. No deadline signal is sent to the child. Untimed commands do not need a second thread.
+
+Background sessions only sample power periodically if `--ac-only` is set. They require confirmed AC before replacing a worker and again at startup. A battery or unknown reading ends the session; reconnecting does not restart it. Checks run about every five seconds, not on a hardware interrupt. Mode-only updates and `extend` keep the policy. An explicit new timer replaces it. See [idle measurements](benchmarks.md) for the default mode.
+
 ## Isolated instances
 
 `ANTIDORM_STATE_DIR` changes the state directory and `ANTIDORM_INSTANCE` adds a suffix to the lock and OS object names. The integration tests set both, so they never touch a running session. On GitHub the Linux tests run with `sudo`, because logind gives a normal user no sleep lock without a login session.

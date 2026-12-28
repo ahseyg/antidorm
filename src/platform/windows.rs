@@ -592,7 +592,7 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
         }
     }
 
-    // Idle wait loop: blocks on OS handles, waking at most once per minute for wall-clock deadlines.
+    // Block on OS handles; only AC-only sessions need periodic power checks.
     let mut handles = [stop_h.raw(), null_mut()];
     let count = if let Some(ref wh) = watch_h {
         handles[1] = wh.raw();
