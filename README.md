@@ -58,7 +58,7 @@ It runs in the background and `antidorm off` stops it. `antidorm` alone switches
 
 ## Limits
 
-- Closing the lid, pressing the power button and choosing Sleep yourself work as usual. antidorm does not block them.
+- Do not rely on antidorm to override lid, power button or manual sleep actions. On Linux, [systemd sleep locks](https://man7.org/linux/man-pages/man1/systemd-inhibit.1.html) may also block manual sleep, depending on the desktop and permissions.
 - **Windows Modern Standby on battery:** Windows ends system and execution requests [5 minutes after the system sleep timeout expires](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest), not 5 minutes after you start antidorm. Plug in for long tasks.
 - **Linux:** needs systemd. `-d` does not work yet. Over SSH, or from cron or a service, the system may not let antidorm keep it awake; antidorm then prints an error.
 - The files are not code signed, so Windows may warn you if you download the `.exe` in a browser.

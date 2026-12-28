@@ -58,7 +58,7 @@ Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazar
 
 ## Sınırlar
 
-- Kapağı kapatmak, güç düğmesine basmak ve Uyku'yu kendin seçmek her zamanki gibi çalışır; antidorm bunları engellemez.
+- Kapağı kapattığında, güç düğmesine bastığında veya Uyku’yu seçtiğinde bilgisayarın uyanık kalacağına güvenme. Linux’ta [systemd uyku kilidi](https://man7.org/linux/man-pages/man1/systemd-inhibit.1.html), masaüstü ortamına ve yetkilere göre elle başlatılan uykuyu da engelleyebilir.
 - **Windows Modern Standby ve pil:** Windows, sistemi ve işlemi uyanık tutma isteklerini [sistemin uyku zaman aşımı dolduktan 5 dakika sonra](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest) sonlandırır. Süre antidorm başladığında başlamaz. Uzun işler için bilgisayarı prize tak.
 - **Linux:** systemd gerekir. `-d` henüz çalışmaz. SSH, cron veya bir servis üzerinden çalıştırırsan sistem izin vermeyebilir; antidorm bunu hata olarak yazar.
 - Dosyalarda kod imzası yok; `.exe` dosyasını tarayıcıdan indirirsen Windows uyarı gösterebilir.
