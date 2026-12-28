@@ -82,9 +82,7 @@ Durations go up to 365 days. Exit codes: `0` ok, `1` something failed, `2` wrong
 <details>
 <summary>Full output of antidorm status</summary>
 
-The 0.1.1 battery warning below omits the sleep timeout. See [Limits](#limits) for the timing.
-
-The worker or helper is running. This does not prove the OS still honors the request.
+Example from the development branch. The worker or helper is running. This does not prove the OS still honors the request.
 
 ```text
 Status:        active
@@ -98,8 +96,8 @@ Waited PID:    none
 Power source:  AC (battery 79%)
 Last standby:  2026-12-27 03:51:06 (none during this session; event 506: on Modern Standby this also fires when the screen turns off)
 Warnings:
-  - Lid close, power button, and manual sleep always take precedence over keep-awake requests.
-  - Windows Modern Standby detected: if unplugged onto battery, the OS drops power requests after at most 5 minutes.
+  - Closing the lid, pressing the power button or choosing Sleep may override the request.
+  - Modern Standby: on battery, Windows ends system and execution requests 5 minutes after the system sleep timeout expires.
 ```
 
 </details>

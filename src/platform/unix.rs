@@ -1060,12 +1060,12 @@ fn query_macos_last_standby() -> StandbyEvent {
 
 pub fn platform_warnings(_power: &PowerSource, _away: bool) -> Vec<String> {
     let mut warnings = vec![
-        "Lid close, power button, and manual sleep always take precedence over keep-awake requests."
+        "Closing the lid, pressing the power button or choosing Sleep may override the request."
             .to_string(),
     ];
     #[cfg(target_os = "linux")]
     warnings.push(
-        "Linux support uses systemd-inhibit (idle:sleep) and is experimental; keeping the display on (-d) is not supported yet."
+        "Linux support is experimental: systemd-inhibit (idle:sleep) may block manual sleep. Keeping the display on (-d) is not supported yet."
             .to_string(),
     );
     #[cfg(target_os = "macos")]

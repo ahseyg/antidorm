@@ -218,6 +218,9 @@ fn start_status_toggle_and_off_twice() {
     assert!(st2_out.contains("OS request:    requested"));
     assert!(st2_out.contains("enforcement unverified"));
     assert!(!st2_out.contains("verified live"));
+    assert!(!st2_out.contains("always take precedence"));
+    #[cfg(target_os = "linux")]
+    assert!(st2_out.contains("may block manual sleep"));
     assert!(st2_out.contains("Remaining:     until off"));
 
     // Bare `antidorm` toggles off.

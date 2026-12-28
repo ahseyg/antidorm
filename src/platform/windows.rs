@@ -726,29 +726,16 @@ fn extract_tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     Some(after[..end].trim())
 }
 
-pub fn platform_warnings(power: &PowerSource, away: bool) -> Vec<String> {
-    let mut warnings = Vec::new();
-    warnings.push(
-        "Lid close, power button, and manual sleep always take precedence over keep-awake requests."
-            .to_string(),
-    );
+const BATTERY_LIMIT: &str = "Modern Standby: on battery, Windows ends system and execution requests 5 minutes after the system sleep timeout expires.";
 
-    let modern_standby = is_modern_standby();
-    if modern_standby == Some(true) {
-        match power {
-            PowerSource::Battery { .. } => {
-                warnings.push(
-                    "Windows Modern Standby on battery: the OS drops power requests after at most 5 minutes."
-                        .to_string(),
-                );
-            }
-            _ => {
-                warnings.push(
-                    "Windows Modern Standby detected: if unplugged onto battery, the OS drops power requests after at most 5 minutes."
-                        .to_string(),
-                );
-            }
-        }
+pub fn platform_warnings(_power: &PowerSource, away: bool) -> Vec<String> {
+    let mut warnings = vec![
+        "Closing the lid, pressing the power button or choosing Sleep may override the request."
+            .to_string(),
+    ];
+
+    if is_modern_standby() == Some(true) {
+        warnings.push(BATTERY_LIMIT.to_string());
         if away {
             warnings.push(
                 "Away mode (--away) has no effect on Modern Standby (S0 Low Power Idle) systems."
@@ -762,7 +749,7 @@ pub fn platform_warnings(power: &PowerSource, away: bool) -> Vec<String> {
 
 pub fn battery_warning(power: &PowerSource) -> Option<&'static str> {
     (matches!(power, PowerSource::Battery { .. }) && is_modern_standby() == Some(true))
-        .then_some("On battery: Windows may let the computer sleep after about 5 minutes.")
+        .then_some(BATTERY_LIMIT)
 }
 
 pub fn away_mode_warning_if_applicable() -> Option<&'static str> {
@@ -979,6 +966,30 @@ fn schedule_self_delete(exe: &Path, install_dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modern_standby_warning_uses_sleep_timeout_as_its_baseline() {
+        let battery = PowerSource::Battery {
+            battery_percent: Some(80),
+        };
+        let ac = PowerSource::Ac {
+            battery_percent: None,
+            charging: false,
+        };
+        let expected = "5 minutes after the system sleep timeout";
+        for power in [&battery, &ac, &PowerSource::Unknown] {
+            let warnings = platform_warnings(power, false);
+            if is_modern_standby() == Some(true) {
+                assert!(warnings.iter().any(|w| w.contains(expected)));
+            } else {
+                assert!(!warnings.iter().any(|w| w.contains("5 minutes")));
+            }
+        }
+        assert!(battery_warning(&ac).is_none());
+        if is_modern_standby() == Some(true) {
+            assert!(battery_warning(&battery).unwrap().contains(expected));
+        }
+    }
 
     #[test]
     fn parses_wevtutil_event_506() {

@@ -82,9 +82,7 @@ Süre en fazla 365 gün olabilir. Çıkış kodları: `0` başarılı, `1` hata 
 <details>
 <summary>antidorm status çıktısının tamamı</summary>
 
-Aşağıdaki 0.1.1 pil uyarısı uyku zaman aşımını hesaba katmıyor. Beş dakika, sistemin uyku zaman aşımı dolunca başlar.
-
-Çalışan süreç görülebiliyor. Bu, işletim sisteminin isteği hâlâ uyguladığını kanıtlamaz.
+Geliştirme dalından örnek. Çalışan süreç görülebiliyor. Bu, işletim sisteminin isteği hâlâ uyguladığını kanıtlamaz.
 
 ```text
 Status:        active
@@ -98,8 +96,8 @@ Waited PID:    none
 Power source:  AC (battery 79%)
 Last standby:  2026-12-27 03:51:06 (none during this session; event 506: on Modern Standby this also fires when the screen turns off)
 Warnings:
-  - Lid close, power button, and manual sleep always take precedence over keep-awake requests.
-  - Windows Modern Standby detected: if unplugged onto battery, the OS drops power requests after at most 5 minutes.
+  - Closing the lid, pressing the power button or choosing Sleep may override the request.
+  - Modern Standby: on battery, Windows ends system and execution requests 5 minutes after the system sleep timeout expires.
 ```
 
 </details>
