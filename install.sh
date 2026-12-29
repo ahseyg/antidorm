@@ -18,7 +18,8 @@ else
 fi
 
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
+STAGE=''
+trap 'if [ -n "$STAGE" ]; then rm -f "$STAGE"; fi; rm -rf "$WORK_DIR"' EXIT
 
 download_file() {
     url="$1"
@@ -76,10 +77,13 @@ else
     download_file "${BASE_URL}/${ASSET}" "$TMP_BIN"
     download_file "${BASE_URL}/${ASSET}.sha256" "$TMP_SUM"
 
-    EXPECTED="$(awk '{print $1; exit}' "$TMP_SUM" | tr 'A-Z' 'a-z')"
-    ACTUAL="$(sha256_file "$TMP_BIN")"
-    if [ -z "$EXPECTED" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
-        echo "antidorm install: SHA-256 mismatch (expected ${EXPECTED:-empty}, got ${ACTUAL})." >&2
+    EXPECTED="$(awk -v name="$ASSET" '
+        { sub(/\r$/, "") }
+        NR == 1 && length($1) == 64 && $1 ~ /^[A-Fa-f0-9]+$/ && $0 == ($1 "  " name) { hash = tolower($1) }
+        END { if (NR == 1) print hash }
+    ' "$TMP_SUM")"
+    if [ -z "$EXPECTED" ]; then
+        echo 'antidorm install: invalid SHA-256 checksum file.' >&2
         exit 1
     fi
     SOURCE_BIN="$TMP_BIN"
@@ -88,9 +92,19 @@ fi
 mkdir -p "$INSTALL_DIR"
 DEST="${INSTALL_DIR}/antidorm"
 # Replace by rename so an update works while the old binary is still running.
-cp "$SOURCE_BIN" "${DEST}.new"
-chmod 755 "${DEST}.new"
-mv -f "${DEST}.new" "$DEST"
+STAGE="$(mktemp "${INSTALL_DIR}/.antidorm.XXXXXXXX")"
+cp "$SOURCE_BIN" "$STAGE"
+if [ -d "$DEST" ] || [ ! -s "$STAGE" ]; then
+    echo 'antidorm install: destination is a directory or staged file is empty.' >&2
+    exit 1
+fi
+if [ -z "$FROM" ] && [ "$(sha256_file "$STAGE")" != "$EXPECTED" ]; then
+    echo 'antidorm install: SHA-256 mismatch.' >&2
+    exit 1
+fi
+chmod 755 "$STAGE"
+mv -f "$STAGE" "$DEST"
+STAGE=''
 echo "Installed antidorm to ${DEST}"
 
 if [ "$CUSTOM_OVERRIDE" -eq 0 ]; then

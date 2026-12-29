@@ -35,32 +35,47 @@
                 throw "No prebuilt Windows binary for architecture '$arch'. Build from source with Cargo or set ANTIDORM_FROM."
             }
 
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $protocol = [Net.ServicePointManager]::SecurityProtocol
             $asset = 'antidorm-x86_64-pc-windows-msvc.exe'
             $baseUrl = "https://github.com/$repo/releases/latest/download"
             $tmpBin = Join-Path $tmpDir $asset
             $tmpSum = Join-Path $tmpDir "$asset.sha256"
 
             Write-Host "Downloading $asset from $repo..."
-            Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$asset" -OutFile $tmpBin
-            Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$asset.sha256" -OutFile $tmpSum
-
-            $expected = ((Get-Content -LiteralPath $tmpSum -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
-            if ($expected -notmatch '^[0-9a-f]{64}$') {
-                throw "Invalid SHA-256 checksum file downloaded from $baseUrl/$asset.sha256"
+            try {
+                [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$asset" -OutFile $tmpBin
+                Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/$asset.sha256" -OutFile $tmpSum
+            } finally {
+                [Net.ServicePointManager]::SecurityProtocol = $protocol
             }
-            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmpBin).Hash.ToLowerInvariant()
-            if ($actual -ne $expected) {
-                throw "SHA-256 mismatch: expected $expected, got $actual"
-            }
+            $sum = [regex]::Match([IO.File]::ReadAllText($tmpSum),
+                '\A([A-Fa-f0-9]{64})  ' + [regex]::Escape($asset) + '(?:\r?\n)?\z')
+            if (!$sum.Success) { throw 'Invalid SHA-256 checksum file' }
+            $expected = $sum.Groups[1].Value
             $sourceBin = $tmpBin
         }
 
         New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+        $dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
+        $sourceBin = (Get-Item -LiteralPath $sourceBin).FullName
+        $stage = "$dest.$([guid]::NewGuid()).new"
         try {
-            Copy-Item -LiteralPath $sourceBin -Destination $dest -Force
+            [IO.File]::Copy($sourceBin, $stage)
+            if ((Get-Item -LiteralPath $stage).Length -eq 0) { throw 'Empty executable' }
+            if (!$from -and (Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $expected) {
+                throw 'SHA-256 mismatch'
+            }
+            # Rename only after a complete copy. Never truncate the current executable.
+            if ([IO.File]::Exists($dest)) {
+                [IO.File]::Replace($stage, $dest, [NullString]::Value)
+            } else {
+                [IO.File]::Move($stage, $dest)
+            }
         } catch {
             throw "Could not write $dest. If antidorm is running, stop it with 'antidorm off' and try again. ($($_.Exception.Message))"
+        } finally {
+            Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue
         }
         Write-Host "Installed antidorm to $dest"
 
