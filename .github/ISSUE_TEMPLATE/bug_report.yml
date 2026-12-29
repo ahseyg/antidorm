@@ -13,13 +13,22 @@ body:
     id: what
     attributes:
       label: What happened?
-      description: The command you ran, what you expected and what happened instead.
+      description: >-
+        Include the command you ran, what you expected and what happened instead.
+        Redact secrets and other private values from commands and output. Do not
+        include PIDs or personal information.
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Output of `antidorm version`
+      render: text
     validations:
       required: true
   - type: textarea
     id: status
     attributes:
-      label: Output of `antidorm version` and `antidorm status`
+      label: Output of `antidorm status` (optional)
+      description: Redact secrets and other private values. Do not include PIDs or personal information.
       render: text
-    validations:
-      required: true
