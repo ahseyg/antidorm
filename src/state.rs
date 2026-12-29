@@ -246,6 +246,18 @@ pub fn publish_session(
     replace: bool,
     takeover: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    publish_session_with_status(ctx, info, replace, takeover, |ctx| {
+        crate::platform::query_live_status(ctx).active
+    })
+}
+
+fn publish_session_with_status(
+    ctx: &StateContext,
+    info: &SessionInfo,
+    replace: bool,
+    takeover: impl FnOnce() -> Result<(), String>,
+    old_worker_active: impl Fn(&StateContext) -> bool,
+) -> Result<(), String> {
     if info
         .deadline_unix
         .is_some_and(|end| end <= crate::time_util::now_unix())
@@ -253,20 +265,20 @@ pub fn publish_session(
         return Err("session deadline has already passed".into());
     }
     let previous = if replace {
-        if !crate::platform::query_live_status(ctx).active {
+        if !old_worker_active(ctx) {
             return Err("previous session ended during update".into());
         }
         fs::read(ctx.session_path()).ok()
     } else {
         None
     };
-    write_session_bytes_atomic(ctx, info.to_kv_string().as_bytes())?;
+    let candidate = info.to_kv_string();
+    write_session_bytes_atomic(ctx, candidate.as_bytes())?;
     if replace {
         if let Err(err) = takeover() {
-            if read_session(ctx).is_some_and(|s| s.pid == info.pid) {
-                if let Some(bytes) =
-                    previous.filter(|_| crate::platform::query_live_status(ctx).active)
-                {
+            // Compare the exact bytes, including fields unknown to this version.
+            if fs::read(ctx.session_path()).ok().as_deref() == Some(candidate.as_bytes()) {
+                if let Some(bytes) = previous.filter(|_| old_worker_active(ctx)) {
                     write_session_bytes_atomic(ctx, &bytes)?;
                 } else {
                     remove_session_file(ctx);
@@ -334,6 +346,79 @@ pub fn take_last_error(ctx: &StateContext) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_takeover_preserves_replacement_record_without_resurrecting_old_worker() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let state_dir =
+            std::env::temp_dir().join(format!("antidorm-handoff-{}-{nonce}", std::process::id()));
+        fs::create_dir(&state_dir).unwrap();
+        let ctx = StateContext {
+            state_dir: state_dir.clone(),
+            instance: Some("regression".into()),
+        };
+        let old = SessionInfo {
+            pid: 777,
+            inhibitor_pid: None,
+            started_unix: 10,
+            deadline_unix: None,
+            watch_pid: None,
+            display: false,
+            away: false,
+            ac_only: false,
+            requests: "SystemRequired".into(),
+        };
+        let candidate = SessionInfo {
+            started_unix: 20,
+            ..old.clone()
+        };
+        let competing = SessionInfo {
+            started_unix: 30,
+            ..old.clone()
+        };
+        write_session_bytes_atomic(&ctx, old.to_kv_string().as_bytes()).unwrap();
+
+        let status_checks = std::cell::Cell::new(0);
+        let result = publish_session_with_status(
+            &ctx,
+            &candidate,
+            true,
+            || {
+                write_session_bytes_atomic(&ctx, competing.to_kv_string().as_bytes()).unwrap();
+                Err("takeover rejected".into())
+            },
+            |_| {
+                status_checks.set(status_checks.get() + 1);
+                status_checks.get() == 1
+            },
+        );
+
+        assert_eq!(result.unwrap_err(), "takeover rejected");
+        assert_eq!(status_checks.get(), 1);
+        assert_eq!(read_session(&ctx), Some(competing));
+
+        // When the candidate is still ours, restore only a live predecessor.
+        for alive in [true, false] {
+            write_session_bytes_atomic(&ctx, old.to_kv_string().as_bytes()).unwrap();
+            let running = std::cell::Cell::new(true);
+            let result = publish_session_with_status(
+                &ctx,
+                &candidate,
+                true,
+                || {
+                    running.set(alive);
+                    Err("takeover rejected".into())
+                },
+                |_| running.get(),
+            );
+            assert_eq!(result.unwrap_err(), "takeover rejected");
+            assert_eq!(read_session(&ctx).as_ref(), alive.then_some(&old));
+        }
+        fs::remove_dir(state_dir).unwrap();
+    }
 
     #[test]
     fn roundtrips_session_info() {
