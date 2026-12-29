@@ -11,7 +11,7 @@ $protocol = [Net.ServicePointManager]::SecurityProtocol
 function Invoke-WebRequest([switch]$UseBasicParsing, $Uri, $OutFile) {
     if ($Uri.EndsWith('.sha256')) {
         if ($scenario -eq 'offline') { throw 'download interrupted' }
-        $digest = if ($scenario -eq 'wrong') { '0' * 64 } else { $hash }
+        $digest = if ($scenario -eq 'wrong') { '0' * 64 } else { $hash.ToLowerInvariant() }
         $name = if ($scenario -eq 'name') { 'other.exe' } else { 'antidorm-x86_64-pc-windows-msvc.exe' }
         Set-Content -LiteralPath $OutFile -Encoding Ascii -Value "$digest  $name"
     } else {
