@@ -133,6 +133,11 @@ pub fn print_doctor(ctx: &StateContext) {
 
 pub fn print_status(ctx: &StateContext) {
     print_details(ctx, false);
+    let count = crate::foreground::count(ctx);
+    if count > 0 {
+        let noun = if count == 1 { "hold" } else { "holds" };
+        out!("Foreground:    {} active sleep {}", count, noun);
+    }
 }
 
 fn print_details(ctx: &StateContext, diagnostics: bool) {

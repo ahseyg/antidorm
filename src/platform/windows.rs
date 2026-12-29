@@ -734,8 +734,10 @@ pub fn run_foreground(fg: &crate::cli::RunCommandArgs) -> Result<i32, String> {
         .spawn()
         .map_err(|e| format!("failed to start '{}': {}", program, e))?;
 
-    let status = super::with_hold(hold, limit, || child.wait())
-        .map_err(|e| format!("failed waiting for '{}': {}", program, e))?;
+    let status = super::with_hold((hold, crate::foreground::register()), limit, || {
+        child.wait()
+    })
+    .map_err(|e| format!("failed waiting for '{}': {}", program, e))?;
 
     unsafe {
         SetConsoleCtrlHandler(Some(console_ctrl_handler), 0);

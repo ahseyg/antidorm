@@ -14,6 +14,8 @@ Single-instance coordination and liveness use OS objects rather than trusting PI
 
 A timed foreground command waits for its child on a scoped thread. The original thread releases the request on timeout or child exit, then returns the child’s actual exit code. No deadline signal is sent to the child. Untimed commands do not need a second thread.
 
+Plain `status` counts foreground holds, not running children. Each hold owns an exclusive lock on an empty file. The file becomes visible only after locking. Shared probes ignore one another and remove unlocked markers left by a crash. No command line is recorded. This count is best effort: if the state directory is unavailable, the command still runs with its power request. `off` never stops foreground commands.
+
 Background sessions only sample power periodically if `--ac-only` is set. They require confirmed AC before replacing a worker and again at startup. A battery or unknown reading ends the session; reconnecting does not restart it. Checks run about every five seconds, not on a hardware interrupt. Mode-only updates and `extend` keep the policy. An explicit new timer replaces it. See [idle measurements](benchmarks.md) for the default mode.
 
 ## Isolated instances

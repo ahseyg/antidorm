@@ -7,6 +7,7 @@ macro_rules! out {
 }
 
 mod cli;
+mod foreground;
 mod platform;
 mod state;
 mod status;

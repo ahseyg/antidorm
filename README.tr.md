@@ -23,7 +23,7 @@ Windows 11’deki [bir ölçümde](docs/benchmarks.md) boşta çalışan arka pl
 
 ## Kurulum
 
-> **Sürüm notu:** Aşağıdaki betikler son yayımlanan sürümü kurar. 0.1.1’de `extend`, `doctor`, `is-active`, `status --short`, `status --json`, `--ac-only` ve süreli ön plan komutları yok. Bu dalı denemek için `cargo build --release --locked` ile derle ve `target/release` içindeki dosyayı çalıştır.
+> **Sürüm notu:** Aşağıdaki betikler son yayımlanan sürümü kurar. 0.1.1’de `extend`, `doctor`, `is-active`, `status --short`, `status --json`, `--ac-only` ve ön plan komutları için süre sınırı veya etkin koruma sayısı yok. Bu dalı denemek için `cargo build --release --locked` ile derle ve `target/release` içindeki dosyayı çalıştır.
 
 **Betik çalıştırmadan kullanmak için** [Releases](https://github.com/ahseyg/antidorm/releases) sayfasından sistemine uygun dosyayı seç. SHA-256 değerini yanındaki `.sha256` dosyasıyla karşılaştır. Windows’ta `Get-FileHash` kullanabilirsin. Dosyanın adını `antidorm.exe` yapıp bulunduğu klasörden `./antidorm.exe 2h` çalıştırabilirsin. Kurulum gerekmez.
 
@@ -72,7 +72,7 @@ Arka planda çalışır, `antidorm off` ile kapanır. Yalnızca `antidorm` yazar
 
 ### Komut çalıştırma
 
-- `antidorm -- <komut>` terminalde kalır, komutla birlikte biter ve onun çıkış kodunu döndürür. `status` ve `off` bunu görmez. Windows'ta `npm` yerine `npm.cmd` yaz; öbür `.cmd` ve `.bat` komutları için de aynısı geçerli.
+- `antidorm -- <komut>` terminalde kalır, komutla birlikte biter ve onun çıkış kodunu döndürür. `status` etkin ön plan korumalarının sayısını gösterir; komut adını veya argümanlarını göstermez. `off`, `is-active`, `status --short` ve `status --json` yalnızca arka plan oturumunu dikkate alır. Windows'ta `npm` yerine `npm.cmd` yaz; öbür `.cmd` ve `.bat` komutları için de aynısı geçerli.
 - `antidorm 4h -- python train.py` komut bittiğinde veya dört saat dolduğunda uyku engelini bırakır. Süre dolunca komutu sonlandırmaz, bitmesini bekler ve çıkış kodunu döndürür.
 
 ### Durum ve tanılama

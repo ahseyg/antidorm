@@ -841,6 +841,198 @@ fn foreground_command_propagates_exit_code_and_preserves_background() {
 }
 
 #[test]
+fn foreground_holds_show_count_in_human_status_only_and_ignore_off() {
+    let env = TestEnv::new("fg-status");
+
+    let initial = stdout_str(&env.run(&["status"]));
+    assert!(initial.contains("Status:        off"));
+    assert!(!initial.contains("Foreground:"));
+
+    let spawn_fg = |marker: &str| {
+        #[cfg(windows)]
+        let script = format!("set /p line= >nul & rem {}", marker);
+        #[cfg(windows)]
+        let args = vec!["--", "cmd", "/D", "/C", &script];
+        #[cfg(unix)]
+        let args = vec!["--", "sh", "-c", "read line", marker];
+
+        Command::new(bin_path())
+            .args(&args)
+            .env("ANTIDORM_STATE_DIR", &env.state_dir)
+            .env("ANTIDORM_INSTANCE", &env.instance)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn foreground antidorm")
+    };
+
+    let mut fg1 = ChildGuard(spawn_fg("antidorm_private_marker_one"));
+    let seen_one = wait_until(Duration::from_secs(5), || {
+        stdout_str(&env.run(&["status"])).contains("Foreground:    1 active sleep hold")
+    });
+    assert!(seen_one, "first foreground hold did not appear in status");
+
+    // Human status shows the count while background is off, never argv or command names.
+    let st1 = stdout_str(&env.run(&["status"]));
+    assert!(st1.contains("Status:        off"), "out={}", st1);
+    assert!(
+        st1.contains("Foreground:    1 active sleep hold"),
+        "out={}",
+        st1
+    );
+    assert!(!st1.contains("antidorm_private_marker_one"), "out={}", st1);
+    assert!(!st1.contains("set /p"), "out={}", st1);
+    assert!(!st1.contains("read line"), "out={}", st1);
+
+    // short / json / is-active remain strictly background-only.
+    assert_eq!(stdout_str(&env.run(&["status", "--short"])).trim(), "off");
+    let json = stdout_str(&env.run(&["status", "--json"]));
+    assert!(json.contains(r#""active":false"#), "json={}", json);
+    assert!(!json.contains("foreground"), "json={}", json);
+    let active = env.run(&["is-active"]);
+    assert_eq!(active.status.code(), Some(1));
+    assert!(active.stdout.is_empty() && active.stderr.is_empty());
+
+    // Second concurrent foreground hold increments the count.
+    let mut fg2 = ChildGuard(spawn_fg("antidorm_private_marker_two"));
+    let seen_two = wait_until(Duration::from_secs(5), || {
+        stdout_str(&env.run(&["status"])).contains("Foreground:    2 active sleep holds")
+    });
+    assert!(seen_two, "second foreground hold did not appear in status");
+
+    // Background session and foreground holds coexist in status; `off` only stops background.
+    assert!(env.run(&["2m", "-q"]).status.success());
+    let st_both = stdout_str(&env.run(&["status"]));
+    assert!(st_both.contains("Status:        active"), "out={}", st_both);
+    assert!(
+        st_both.contains("Foreground:    2 active sleep holds"),
+        "out={}",
+        st_both
+    );
+    assert!(!st_both.contains("antidorm_private_marker_two"));
+
+    assert!(env.run(&["off", "-q"]).status.success());
+    let st_after_off = stdout_str(&env.run(&["status"]));
+    assert!(
+        st_after_off.contains("Status:        off"),
+        "out={}",
+        st_after_off
+    );
+    assert!(
+        st_after_off.contains("Foreground:    2 active sleep holds"),
+        "out={}",
+        st_after_off
+    );
+
+    drop(fg1.0.stdin.take());
+    assert!(fg1.0.wait().unwrap().success());
+    let back_to_one = wait_until(Duration::from_secs(5), || {
+        stdout_str(&env.run(&["status"])).contains("Foreground:    1 active sleep hold")
+    });
+    assert!(back_to_one, "count did not drop to 1 after first fg exit");
+
+    drop(fg2.0.stdin.take());
+    assert!(fg2.0.wait().unwrap().success());
+    let back_to_zero = wait_until(Duration::from_secs(5), || {
+        !stdout_str(&env.run(&["status"])).contains("Foreground:")
+    });
+    assert!(back_to_zero, "foreground line remained after all fg exited");
+}
+
+#[test]
+fn timed_foreground_hold_clears_from_status_before_child_exits() {
+    let env = TestEnv::new("fg-timed-status");
+
+    #[cfg(windows)]
+    let args = ["3s", "--", "cmd", "/D", "/C", "set /p line= >nul & exit 42"];
+    #[cfg(unix)]
+    let args = ["3s", "--", "sh", "-c", "read line; exit 42"];
+
+    let mut child = ChildGuard(
+        Command::new(bin_path())
+            .args(args)
+            .env("ANTIDORM_STATE_DIR", &env.state_dir)
+            .env("ANTIDORM_INSTANCE", &env.instance)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+
+    let appeared = wait_until(Duration::from_secs(2), || {
+        stdout_str(&env.run(&["status"])).contains("Foreground:    1 active sleep hold")
+    });
+    assert!(appeared, "timed foreground hold did not appear in status");
+
+    let cleared = wait_until(Duration::from_secs(6), || {
+        !stdout_str(&env.run(&["status"])).contains("Foreground:")
+    });
+    assert!(cleared, "expired foreground hold remained in status");
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "child should still be running after hold timeout"
+    );
+
+    drop(child.0.stdin.take());
+    let status = child.0.wait().unwrap();
+    assert_eq!(status.code(), Some(42));
+}
+
+#[test]
+fn killed_foreground_hold_cleans_up_without_stale_entries() {
+    let env = TestEnv::new("fg-crash");
+
+    #[cfg(windows)]
+    let args = ["--", "cmd", "/D", "/C", "set /p line= >nul"];
+    #[cfg(unix)]
+    let args = ["--", "sh", "-c", "read line"];
+
+    let mut child = ChildGuard(
+        Command::new(bin_path())
+            .args(args)
+            .env("ANTIDORM_STATE_DIR", &env.state_dir)
+            .env("ANTIDORM_INSTANCE", &env.instance)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+
+    let appeared = wait_until(Duration::from_secs(5), || {
+        stdout_str(&env.run(&["status"])).contains("Foreground:    1 active sleep hold")
+    });
+    assert!(appeared, "foreground hold did not appear before kill");
+
+    // Hard-kill the antidorm wrapper while its stdin pipe is still held open so
+    // the grandchild remains alive; the lock must not be inherited or go stale.
+    let _ = child.0.kill();
+    let _ = child.0.wait();
+
+    let cleared = wait_until(Duration::from_secs(3), || {
+        !stdout_str(&env.run(&["status"])).contains("Foreground:")
+    });
+    assert!(cleared, "killed foreground hold stayed in status");
+
+    let remaining_fg_locks: Vec<String> = fs::read_dir(&env.state_dir)
+        .unwrap()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with("fg-") && n.ends_with(".lock"))
+        .collect();
+    assert!(
+        remaining_fg_locks.is_empty(),
+        "stale foreground lock files remained: {:?}",
+        remaining_fg_locks
+    );
+
+    // Let the grandchild read EOF and exit cleanly.
+    drop(child.0.stdin.take());
+}
+
+#[test]
 fn until_schedules_future_deadline() {
     let env = TestEnv::new("until");
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added: plain `status` counts active foreground holds without exposing command lines. Background controls and machine-readable output are unchanged.
+
 - Added: `extend`, `doctor`, `status --short`, `status --json` and `is-active`.
 - Added: `--ac-only` for background sessions and optional time limits for foreground sleep requests.
 - Fixed: incomplete records no longer turn a mode change into an indefinite session. Concurrent updates are serialized, and a failed request or session write no longer stops the current worker.

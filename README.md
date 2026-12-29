@@ -23,7 +23,7 @@ On Windows 11 the idle worker used **1.10–1.19 MiB of private memory** in [one
 
 ## Install
 
-> **Version note:** The installers below fetch the latest release. Version 0.1.1 does not include `extend`, `doctor`, `is-active`, `status --short`, `status --json`, `--ac-only` or timed foreground commands. To try these from this checkout, run `cargo build --release --locked` and use the executable in `target/release`.
+> **Version note:** The installers below fetch the latest release. Version 0.1.1 does not include `extend`, `doctor`, `is-active`, `status --short`, `status --json`, `--ac-only` or timed foreground commands and foreground counts. To try these from this checkout, run `cargo build --release --locked` and use the executable in `target/release`.
 
 **Prefer a portable download?** Open [Releases](https://github.com/ahseyg/antidorm/releases), pick your platform and compare its SHA-256 with the matching `.sha256` file. On Windows, use `Get-FileHash` on the downloaded file. Rename the Windows binary to `antidorm.exe` and run `./antidorm.exe 2h` from that folder. No installer required.
 
@@ -72,7 +72,7 @@ It runs in the background and `antidorm off` stops it. `antidorm` alone switches
 
 ### Running a command
 
-- `antidorm -- <command>` stays in the terminal, ends with the command and returns its exit code. `status` and `off` do not see it. On Windows, write `npm.cmd` instead of `npm`; the same goes for other `.cmd` and `.bat` commands.
+- `antidorm -- <command>` stays in the terminal, ends with the command and returns its exit code. Plain `status` counts active foreground holds without showing commands or arguments. `off`, `is-active`, `status --short` and `status --json` only concern the background session. On Windows, write `npm.cmd` instead of `npm`; the same goes for other `.cmd` and `.bat` commands.
 - `antidorm 4h -- python train.py` releases the sleep request when the command exits or four hours pass, whichever comes first. It never stops the command at the deadline and still returns its exit code.
 
 ### Status and diagnostics
