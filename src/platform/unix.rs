@@ -2,9 +2,7 @@ use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
-#[cfg(target_os = "linux")]
-use std::os::unix::io::AsRawFd;
-use std::os::unix::io::{FromRawFd, RawFd};
+use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
@@ -18,9 +16,7 @@ use crate::cli::WorkerArgs;
 use crate::platform::{
     run_command_with_timeout, LiveStatus, PowerSource, SpawnRequest, StandbyEvent,
 };
-use crate::state::{
-    read_session, remove_session_file, write_session_atomic, SessionInfo, StateContext,
-};
+use crate::state::{publish_session, read_session, remove_session_file, SessionInfo, StateContext};
 use crate::time_util::now_unix;
 
 static SIGNAL_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
@@ -120,7 +116,11 @@ fn read_pid_from_fd(fd: RawFd) -> Option<u32> {
         return None;
     }
     let text = std::str::from_utf8(&buf[..n as usize]).ok()?;
-    text.trim().parse::<u32>().ok().filter(|&p| p > 0)
+    text.trim()
+        .parse::<libc::pid_t>()
+        .ok()
+        .filter(|&p| p > 1)
+        .map(|p| p as u32)
 }
 
 fn try_lock_nonblocking(fd: RawFd) -> Result<bool, std::io::Error> {
@@ -136,6 +136,23 @@ fn try_lock_nonblocking(fd: RawFd) -> Result<bool, std::io::Error> {
             Err(err)
         }
     }
+}
+
+// Lock the directory, not a removable file: a second command must never
+// acquire a different inode while the first is still updating session.txt.
+pub fn acquire_control_lock(ctx: &StateContext) -> Result<File, String> {
+    ctx.ensure_dir()?;
+    let dir = File::open(&ctx.state_dir).map_err(|e| format!("open state directory: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !try_lock_nonblocking(dir.as_raw_fd())
+        .map_err(|e| format!("lock state directory: {e}"))?
+    {
+        if Instant::now() >= deadline {
+            return Err("timed out waiting for another antidorm command to finish".into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(dir)
 }
 
 pub fn print_diagnostics(_power: &PowerSource) {
@@ -212,22 +229,21 @@ pub fn stop_worker(ctx: &StateContext) -> Result<bool, String> {
         return Ok(false);
     };
 
-    match try_lock_nonblocking(fd.raw()) {
-        Ok(true) => {
-            unsafe {
-                libc::flock(fd.raw(), libc::LOCK_UN);
-            }
-            remove_session_file(ctx);
-            return Ok(false);
-        }
-        Ok(false) => {}
-        Err(e) => {
-            return Err(format!("failed to probe lock file: {}", e));
-        }
+    let stopped = take_worker_lock(fd.raw())?;
+    remove_session_file(ctx);
+    Ok(stopped)
+}
+
+// Both off and replacement need exclusive ownership. Keep the lock until
+// the caller finishes cleanup or publishes its own PID.
+fn take_worker_lock(fd: RawFd) -> Result<bool, String> {
+    let acquire = || try_lock_nonblocking(fd).map_err(|e| format!("worker lock: {e}"));
+    if acquire()? {
+        return Ok(false);
     }
 
     // Only signal because the flock is confirmed held by a live worker.
-    let pid = read_pid_from_fd(fd.raw())
+    let pid = read_pid_from_fd(fd)
         .ok_or_else(|| "lock file is held, but worker PID could not be read".to_string())?;
 
     let rc = unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
@@ -240,11 +256,7 @@ pub fn stop_worker(ctx: &StateContext) -> Result<bool, String> {
 
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if let Ok(true) = try_lock_nonblocking(fd.raw()) {
-            unsafe {
-                libc::flock(fd.raw(), libc::LOCK_UN);
-            }
-            remove_session_file(ctx);
+        if acquire()? {
             return Ok(true);
         }
         if Instant::now() >= deadline {
@@ -257,7 +269,7 @@ pub fn stop_worker(ctx: &StateContext) -> Result<bool, String> {
     }
 }
 
-pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String> {
+pub fn start_worker(ctx: &StateContext, req: &SpawnRequest, replace: bool) -> Result<(), String> {
     ctx.ensure_dir()?;
     let (read_fd, write_fd) = create_pipe_cloexec()?;
     let write_raw = write_fd.raw();
@@ -286,6 +298,9 @@ pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String
     if req.away {
         cmd.arg("--away");
     }
+    if replace {
+        cmd.arg("--replace");
+    }
 
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -309,13 +324,14 @@ pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String
         .map_err(|e| format!("failed to spawn background worker: {}", e))?;
     drop(write_fd);
 
-    // Wait up to 5 seconds for handshake message on read_fd.
+    // Wait for handshake message on read_fd (longer when handing off from a live worker).
     let mut pfd = libc::pollfd {
         fd: read_fd.raw(),
         events: libc::POLLIN,
         revents: 0,
     };
-    let rc = unsafe { libc::poll(&mut pfd, 1, 5_000) };
+    let wait_ms = if replace { 8_000 } else { 5_000 };
+    let rc = unsafe { libc::poll(&mut pfd, 1, wait_ms) };
     if rc == 0 {
         let _ = child.kill();
         let _ = child.wait();
@@ -596,59 +612,67 @@ pub fn run_worker(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String> {
     }
 }
 
+fn write_worker_pid(file: &File, pid: u32) -> Result<(), String> {
+    use std::os::unix::fs::FileExt;
+    file.set_len(0)
+        .and_then(|_| file.write_all_at(format!("{pid}\n").as_bytes(), 0))
+        .map_err(|e| format!("failed to record worker PID: {e}"))
+}
+
 fn run_worker_inner(
     ctx: &StateContext,
     args: &WorkerArgs,
     ready_fd: RawFd,
 ) -> Result<(), (Option<RawFd>, String)> {
-    ctx.ensure_dir().map_err(|e| (Some(ready_fd), e))?;
-
-    let lock_path = ctx.lock_path();
-    let cpath = CString::new(lock_path.as_os_str().as_bytes())
-        .map_err(|_| (Some(ready_fd), "invalid lock file path".to_string()))?;
-    let lock_raw = unsafe {
-        libc::open(
-            cpath.as_ptr(),
-            libc::O_CREAT | libc::O_RDWR | libc::O_CLOEXEC,
-            0o600 as libc::c_uint,
-        )
-    };
-    if lock_raw < 0 {
-        return Err((
-            Some(ready_fd),
-            format!(
-                "failed to open lock file '{}': {}",
-                lock_path.display(),
-                std::io::Error::last_os_error()
-            ),
-        ));
-    }
-    let lock_fd = OwnedFd(lock_raw);
-
-    match try_lock_nonblocking(lock_fd.raw()) {
-        Ok(true) => {}
-        Ok(false) => {
+    if let Some(dl) = args.deadline_unix {
+        if dl <= now_unix() {
             return Err((
                 Some(ready_fd),
-                "another antidorm worker is already running".to_string(),
+                "session deadline has already passed".to_string(),
             ));
-        }
-        Err(e) => {
-            return Err((Some(ready_fd), format!("flock() failed: {}", e)));
         }
     }
 
+    ctx.ensure_dir().map_err(|e| (Some(ready_fd), e))?;
+
+    use std::os::unix::fs::OpenOptionsExt;
+    let lock_fd = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(ctx.lock_path())
+        .map_err(|e| (Some(ready_fd), format!("failed to open worker lock: {e}")))?;
     let my_pid = std::process::id();
-    let pid_str = format!("{}\n", my_pid);
-    unsafe {
-        libc::ftruncate(lock_fd.raw(), 0);
-        libc::lseek(lock_fd.raw(), 0, libc::SEEK_SET);
-        libc::write(
-            lock_fd.raw(),
-            pid_str.as_ptr() as *const libc::c_void,
-            pid_str.len(),
-        );
+
+    if !args.replace {
+        match try_lock_nonblocking(lock_fd.as_raw_fd()) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err((
+                    Some(ready_fd),
+                    "another antidorm worker is already running".to_string(),
+                ));
+            }
+            Err(e) => {
+                return Err((Some(ready_fd), format!("flock() failed: {}", e)));
+            }
+        }
+        write_worker_pid(&lock_fd, my_pid).map_err(|e| (Some(ready_fd), e))?;
     }
+
+    // Verify watched PID and optionally set up kernel event fd for zero-polling exit notification.
+    let pid_watch_fd = if let Some(wpid) = args.watch_pid {
+        if !process_exists(wpid) {
+            return Err((Some(ready_fd), format!("process {} does not exist", wpid)));
+        }
+        open_pid_watcher(wpid)
+    } else {
+        None
+    };
+
+    super::check_power(args.ac_only).map_err(|e| (Some(ready_fd), e))?;
 
     // Set up self-pipe for SIGTERM / SIGINT / SIGCHLD.
     let (sig_read, sig_write) = create_pipe_cloexec().map_err(|e| (Some(ready_fd), e))?;
@@ -666,18 +690,10 @@ fn run_worker_inner(
         libc::sigaction(libc::SIGCHLD, &sa, core::ptr::null_mut());
     }
 
-    // Verify watched PID and optionally set up kernel event fd for zero-polling exit notification.
-    let pid_watch_fd = if let Some(wpid) = args.watch_pid {
-        if !process_exists(wpid) {
-            return Err((Some(ready_fd), format!("process {} does not exist", wpid)));
-        }
-        open_pid_watcher(wpid)
-    } else {
-        None
-    };
-
-    super::check_power(args.ac_only).map_err(|e| (Some(ready_fd), e))?;
-    let mut inhibitor = UnixInhibitor::acquire(args.display).map_err(|e| (Some(ready_fd), e))?;
+    let mut inhibitor = UnixInhibitor::acquire(args.display).map_err(|e| {
+        SIGNAL_WRITE_FD.store(-1, Ordering::SeqCst);
+        (Some(ready_fd), e)
+    })?;
 
     let info = SessionInfo {
         pid: my_pid,
@@ -690,7 +706,17 @@ fn run_worker_inner(
         ac_only: args.ac_only,
         requests: inhibitor.requests.to_string(),
     };
-    write_session_atomic(ctx, &info).map_err(|e| (Some(ready_fd), e))?;
+
+    publish_session(ctx, &info, args.replace, || {
+        if !take_worker_lock(lock_fd.as_raw_fd())? {
+            return Err("previous session ended during update".into());
+        }
+        write_worker_pid(&lock_fd, my_pid)
+    })
+    .map_err(|e| {
+        SIGNAL_WRITE_FD.store(-1, Ordering::SeqCst);
+        (Some(ready_fd), e)
+    })?;
 
     // Confirm to the parent CLI that lock + inhibitor + session file are active.
     write_ready_msg(ready_fd, "OK\n");
@@ -797,7 +823,7 @@ fn run_worker_inner(
     }
 
     unsafe {
-        libc::flock(lock_fd.raw(), libc::LOCK_UN);
+        libc::flock(lock_fd.as_raw_fd(), libc::LOCK_UN);
     }
     Ok(())
 }

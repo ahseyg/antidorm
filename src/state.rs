@@ -238,14 +238,53 @@ impl SessionInfo {
     }
 }
 
-pub fn write_session_atomic(ctx: &StateContext, info: &SessionInfo) -> Result<(), String> {
+// Publish only after the OS hold is live. If taking ownership fails, restore
+// metadata only for the worker still holding the previous session, never restart it.
+pub fn publish_session(
+    ctx: &StateContext,
+    info: &SessionInfo,
+    replace: bool,
+    takeover: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if info
+        .deadline_unix
+        .is_some_and(|end| end <= crate::time_util::now_unix())
+    {
+        return Err("session deadline has already passed".into());
+    }
+    let previous = if replace {
+        if !crate::platform::query_live_status(ctx).active {
+            return Err("previous session ended during update".into());
+        }
+        fs::read(ctx.session_path()).ok()
+    } else {
+        None
+    };
+    write_session_bytes_atomic(ctx, info.to_kv_string().as_bytes())?;
+    if replace {
+        if let Err(err) = takeover() {
+            if read_session(ctx).is_some_and(|s| s.pid == info.pid) {
+                if let Some(bytes) =
+                    previous.filter(|_| crate::platform::query_live_status(ctx).active)
+                {
+                    write_session_bytes_atomic(ctx, &bytes)?;
+                } else {
+                    remove_session_file(ctx);
+                }
+            }
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+fn write_session_bytes_atomic(ctx: &StateContext, bytes: &[u8]) -> Result<(), String> {
     ctx.ensure_dir()?;
     let target = ctx.session_path();
     let tmp = ctx
         .state_dir
         .join(format!("session.txt.tmp.{}", std::process::id()));
-    fs::write(&tmp, info.to_kv_string())
-        .map_err(|e| format!("failed to write '{}': {}", tmp.display(), e))?;
+    fs::write(&tmp, bytes).map_err(|e| format!("failed to write '{}': {}", tmp.display(), e))?;
     if let Err(e) = fs::rename(&tmp, &target) {
         let _ = fs::remove_file(&tmp);
         return Err(format!(

@@ -329,23 +329,176 @@ fn directory_at_session_path_does_not_stop_active_worker() {
 
 #[cfg(windows)]
 #[test]
-fn failed_replacement_reports_loss_of_previous_session() {
+fn locked_session_file_preserves_previous_worker_on_late_update_failure() {
     use std::os::windows::fs::OpenOptionsExt;
 
     let env = TestEnv::new("locked-replace");
-    assert!(env.run(&["2m", "-q"]).status.success());
-    let pid = env.read_session()["pid"].parse().unwrap();
-    // Allow reads and writes, but not deletion or atomic replacement.
-    let _lock = fs::OpenOptions::new()
+    assert!(env.run(&["2m", "-d", "-q"]).status.success());
+    let before = env.read_session();
+    let pid: u32 = before["pid"].parse().unwrap();
+    // Allow reads and writes, but block deletion and atomic replacement so the
+    // replacement worker fails late at session-file replacement.
+    let lock = fs::OpenOptions::new()
         .read(true)
         .share_mode(3)
         .open(env.session_path())
         .unwrap();
+
     let update = env.run(&["3m", "-q"]);
     assert_eq!(update.status.code(), Some(1));
-    assert!(stderr_str(&update).contains("previous session stopped"));
+    assert!(!stderr_str(&update).contains("previous session stopped"));
+    assert!(pid_is_alive(pid));
+    assert_eq!(env.read_session(), before);
+    let st = stdout_str(&env.run(&["status"]));
+    assert!(st.contains("Status:        active"), "out={}", st);
+    assert!(st.contains("OS request:    requested"), "out={}", st);
+
+    let ext = env.run(&["extend", "1m", "-q"]);
+    assert_eq!(ext.status.code(), Some(1));
+    assert!(pid_is_alive(pid));
+    assert_eq!(env.read_session(), before);
+
+    drop(lock);
+    assert!(env.run(&["off", "-q"]).status.success());
     assert!(wait_until(Duration::from_secs(3), || !pid_is_alive(pid)));
     assert!(stdout_str(&env.run(&["status"])).contains("Status:        off"));
+}
+
+#[cfg(unix)]
+#[test]
+fn helper_failure_preserves_previous_worker_on_late_update_failure() {
+    let env = TestEnv::new("helper-replace-fail");
+    assert!(env.run(&["2m", "-q"]).status.success());
+    let before = env.read_session();
+    let pid: u32 = before["pid"].parse().unwrap();
+
+    let empty_path = env.state_dir.join("empty-path");
+    fs::create_dir_all(&empty_path).unwrap();
+
+    let update = Command::new(bin_path())
+        .args(["3m", "-q"])
+        .env("ANTIDORM_STATE_DIR", &env.state_dir)
+        .env("ANTIDORM_INSTANCE", &env.instance)
+        .env("PATH", &empty_path)
+        .output()
+        .unwrap();
+    assert_eq!(update.status.code(), Some(1));
+    assert!(pid_is_alive(pid));
+    assert_eq!(env.read_session(), before);
+    let st = stdout_str(&env.run(&["status"]));
+    assert!(st.contains("Status:        active"), "out={}", st);
+    assert!(st.contains("OS request:    requested"), "out={}", st);
+
+    let ext = Command::new(bin_path())
+        .args(["extend", "1m", "-q"])
+        .env("ANTIDORM_STATE_DIR", &env.state_dir)
+        .env("ANTIDORM_INSTANCE", &env.instance)
+        .env("PATH", &empty_path)
+        .output()
+        .unwrap();
+    assert_eq!(ext.status.code(), Some(1));
+    assert!(pid_is_alive(pid));
+    assert_eq!(env.read_session(), before);
+
+    assert!(env.run(&["off", "-q"]).status.success());
+    assert!(wait_until(Duration::from_secs(3), || !pid_is_alive(pid)));
+    assert!(stdout_str(&env.run(&["status"])).contains("Status:        off"));
+}
+
+#[test]
+fn failed_update_keeps_original_expiry_and_never_resurrects_ended_hold() {
+    let env = TestEnv::new("no-resurrect");
+    assert!(env.run(&["3s", "-q"]).status.success());
+    let pid: u32 = env.read_session()["pid"].parse().unwrap();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(env.session_path())
+            .unwrap();
+        let failed = env.run(&["10m", "-q"]);
+        assert_eq!(failed.status.code(), Some(1));
+        assert!(pid_is_alive(pid));
+        drop(lock);
+    }
+
+    #[cfg(unix)]
+    {
+        let empty_path = env.state_dir.join("empty-path");
+        fs::create_dir_all(&empty_path).unwrap();
+        let failed = Command::new(bin_path())
+            .args(["10m", "-q"])
+            .env("ANTIDORM_STATE_DIR", &env.state_dir)
+            .env("ANTIDORM_INSTANCE", &env.instance)
+            .env("PATH", &empty_path)
+            .output()
+            .unwrap();
+        assert_eq!(failed.status.code(), Some(1));
+        assert!(pid_is_alive(pid));
+    }
+
+    // The preserved session must still end at its original ~3s deadline.
+    let expired = wait_until(Duration::from_secs(7), || {
+        stdout_str(&env.run(&["status"])).contains("Status:        off") && !pid_is_alive(pid)
+    });
+    assert!(expired, "original session did not expire on schedule");
+
+    // Once expired, extend must fail and must not resurrect the hold.
+    assert_eq!(env.run(&["extend", "1m", "-q"]).status.code(), Some(1));
+    assert!(stdout_str(&env.run(&["status"])).contains("Status:        off"));
+
+    // A PID-ended hold must likewise never be resurrected.
+    let mut watched = ChildGuard::spawn_blocker();
+    let watched_pid = watched.id().to_string();
+    assert!(env.run(&["--pid", &watched_pid, "-q"]).status.success());
+    watched.stop();
+    let pid_ended = wait_until(Duration::from_secs(5), || {
+        stdout_str(&env.run(&["status"])).contains("Status:        off")
+    });
+    assert!(pid_ended, "PID-watched session did not end");
+    assert_eq!(env.run(&["extend", "1m", "-q"]).status.code(), Some(1));
+    assert!(stdout_str(&env.run(&["status"])).contains("Status:        off"));
+}
+
+#[test]
+fn concurrent_extends_serialize_without_losing_updates() {
+    let env = TestEnv::new("concurrent-extend");
+    assert!(env.run(&["10m", "-q"]).status.success());
+    let initial_dl: u64 = env.read_session()["deadline_unix"].parse().unwrap();
+
+    let dir1 = env.state_dir.clone();
+    let inst1 = env.instance.clone();
+    let dir2 = env.state_dir.clone();
+    let inst2 = env.instance.clone();
+
+    let t1 = thread::spawn(move || {
+        Command::new(bin_path())
+            .args(["extend", "1m", "-q"])
+            .env("ANTIDORM_STATE_DIR", &dir1)
+            .env("ANTIDORM_INSTANCE", &inst1)
+            .output()
+            .expect("spawn extend 1m")
+    });
+    let t2 = thread::spawn(move || {
+        Command::new(bin_path())
+            .args(["extend", "2m", "-q"])
+            .env("ANTIDORM_STATE_DIR", &dir2)
+            .env("ANTIDORM_INSTANCE", &inst2)
+            .output()
+            .expect("spawn extend 2m")
+    });
+
+    let o1 = t1.join().unwrap();
+    let o2 = t2.join().unwrap();
+    assert!(o1.status.success(), "t1 stderr={}", stderr_str(&o1));
+    assert!(o2.status.success(), "t2 stderr={}", stderr_str(&o2));
+
+    let final_dl: u64 = env.read_session()["deadline_unix"].parse().unwrap();
+    assert_eq!(final_dl, initial_dl + 180);
+    assert!(stdout_str(&env.run(&["status"])).contains("Status:        active"));
 }
 
 #[test]

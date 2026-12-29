@@ -76,6 +76,7 @@ fn run(action: Action) -> Result<u8, String> {
         }
         Action::Off { quiet } => {
             let ctx = StateContext::from_env()?;
+            let _ctrl = platform::acquire_control_lock(&ctx)?;
             let stopped = platform::stop_worker(&ctx)?;
             if !quiet {
                 if stopped {
@@ -88,6 +89,7 @@ fn run(action: Action) -> Result<u8, String> {
         }
         Action::Toggle { quiet } => {
             let ctx = StateContext::from_env()?;
+            let _ctrl = platform::acquire_control_lock(&ctx)?;
             let live = platform::query_live_status(&ctx);
             if live.active {
                 platform::stop_worker(&ctx)?;
@@ -103,7 +105,7 @@ fn run(action: Action) -> Result<u8, String> {
                     away: false,
                     ac_only: false,
                 };
-                platform::start_worker(&ctx, &req)?;
+                platform::start_worker(&ctx, &req, false)?;
                 if !quiet {
                     status::print_start_summary(&ctx);
                 }
@@ -112,6 +114,7 @@ fn run(action: Action) -> Result<u8, String> {
         }
         Action::Extend { seconds, quiet } => {
             let ctx = StateContext::from_env()?;
+            let _ctrl = platform::acquire_control_lock(&ctx)?;
             if !platform::query_live_status(&ctx).active {
                 return Err("no active session to extend".to_string());
             }
@@ -141,6 +144,7 @@ fn run(action: Action) -> Result<u8, String> {
         }
         Action::Uninstall { quiet } => {
             let ctx = StateContext::from_env()?;
+            let _ctrl = platform::acquire_control_lock(&ctx)?;
             let stopped = platform::stop_worker(&ctx)?;
             let removed_files = ctx.remove_owned_files();
             if !quiet {
@@ -203,6 +207,7 @@ fn existing_request(ctx: &StateContext, now: u64) -> Result<SpawnRequest, String
 
 fn handle_start_or_update(settings: StartSettings) -> Result<u8, String> {
     let ctx = StateContext::from_env()?;
+    let _ctrl = platform::acquire_control_lock(&ctx)?;
 
     if settings.away && !settings.quiet {
         if let Some(warn) = platform::away_mode_warning_if_applicable() {
@@ -263,24 +268,15 @@ fn apply_request(
     }
 
     platform::check_power(req.ac_only)?;
-    let stopped = if active {
-        // Reject known storage failures before giving up the current hold.
+    if active {
+        // Reject known storage failures before spawning a replacement worker.
         ctx.ensure_dir()?;
         if ctx.session_path().is_dir() {
             return Err("cannot replace session file: path is a directory".to_string());
         }
-        platform::stop_worker(ctx)?
-    } else {
-        false
-    };
-
-    if let Err(err) = platform::start_worker(ctx, req) {
-        return Err(if stopped {
-            format!("previous session stopped; replacement failed: {err}")
-        } else {
-            err
-        });
     }
+
+    platform::start_worker(ctx, req, active)?;
 
     if !quiet {
         status::print_start_summary(ctx);

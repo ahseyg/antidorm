@@ -55,7 +55,7 @@ pub struct SpawnRequest {
     pub ac_only: bool,
 }
 
-pub use imp::print_diagnostics;
+pub use imp::{acquire_control_lock, print_diagnostics};
 
 pub const AC_CHECK_MS: u32 = 5_000;
 
@@ -92,8 +92,8 @@ pub fn query_live_status(ctx: &StateContext) -> LiveStatus {
     imp::query_live_status(ctx)
 }
 
-pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String> {
-    imp::start_worker(ctx, req)
+pub fn start_worker(ctx: &StateContext, req: &SpawnRequest, replace: bool) -> Result<(), String> {
+    imp::start_worker(ctx, req, replace)
 }
 
 pub fn stop_worker(ctx: &StateContext) -> Result<bool, String> {

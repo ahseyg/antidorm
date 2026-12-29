@@ -2,7 +2,7 @@
 
 For people who want to read or change the code. To use antidorm you only need the [README](../README.md).
 
-Single-instance coordination and liveness use OS objects rather than trusting PID files, so a missing or corrupt `session.txt` never leaves an orphan worker. Starting a session waits for a handshake: on Windows and Linux it confirms that the OS request is held, on macOS only that `caffeinate` started and did not exit at once. Wall-clock deadlines are rechecked at least once a minute to handle sleep/resume and clock jumps.
+Single-instance coordination and liveness use OS objects rather than trusting PID files, so a missing or corrupt `session.txt` never leaves an orphan worker. Starting a session waits for a handshake: on Windows and Linux it confirms that the OS request is held, on macOS only that `caffeinate` started and did not exit at once. Updates are serialized. A replacement acquires its own sleep request and writes the session record before asking the old worker to exit. Failure before that signal leaves the old worker running until its normal end. If the handoff itself times out, check `antidorm status`; the old worker is never restarted automatically. Wall-clock deadlines are rechecked at least once a minute to handle sleep/resume and clock jumps.
 
 `status` checks a worker signal on Windows or helper liveness on Unix. It reports an unknown request and deadline if the session record is incomplete. With missing session data, Unix can fall back to the worker lock alone. These checks do not establish that the OS is still enforcing the request. A mode-only update requires a complete worker-written record so it cannot silently discard a deadline or watched PID.
 

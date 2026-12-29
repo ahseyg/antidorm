@@ -40,6 +40,7 @@ pub struct WorkerArgs {
     pub ac_only: bool,
     pub display: bool,
     pub away: bool,
+    pub replace: bool,
     pub ready_token: String,
 }
 
@@ -450,6 +451,7 @@ fn parse_worker_args(args: &[String]) -> Result<Action, CliError> {
     let mut ac_only = false;
     let mut display = false;
     let mut away = false;
+    let mut replace = false;
     let mut ready_token: Option<String> = None;
 
     let mut i = 0;
@@ -485,6 +487,7 @@ fn parse_worker_args(args: &[String]) -> Result<Action, CliError> {
             "--display" => display = true,
             "--away" => away = true,
             "--ac-only" => ac_only = true,
+            "--replace" => replace = true,
             "--ready" => {
                 i += 1;
                 let v = args
@@ -506,6 +509,7 @@ fn parse_worker_args(args: &[String]) -> Result<Action, CliError> {
         ac_only,
         display,
         away,
+        replace,
         ready_token: ready_token.ok_or_else(|| CliError::new("missing --ready"))?,
     }))
 }

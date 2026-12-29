@@ -25,10 +25,10 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::SystemServices::POWER_REQUEST_CONTEXT_VERSION;
 use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateMutexW, CreateProcessW, OpenEventW, OpenMutexW, OpenProcess, ReleaseMutex,
-    ResetEvent, SetEvent, WaitForMultipleObjects, WaitForSingleObject, CREATE_BREAKAWAY_FROM_JOB,
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS, EVENT_MODIFY_STATE, INFINITE,
-    MUTEX_MODIFY_STATE, POWER_REQUEST_CONTEXT_SIMPLE_STRING, PROCESS_INFORMATION,
-    PROCESS_SYNCHRONIZE, REASON_CONTEXT, REASON_CONTEXT_0, STARTUPINFOW,
+    ResetEvent, SetEvent, TerminateProcess, WaitForMultipleObjects, WaitForSingleObject,
+    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS,
+    EVENT_MODIFY_STATE, INFINITE, MUTEX_MODIFY_STATE, POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+    PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, REASON_CONTEXT, REASON_CONTEXT_0, STARTUPINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
@@ -39,12 +39,42 @@ use crate::platform::{
     run_command_with_timeout, LiveStatus, PowerSource, SpawnRequest, StandbyEvent,
 };
 use crate::state::{
-    read_session, remove_session_file, take_last_error, write_last_error, write_session_atomic,
+    publish_session, read_session, remove_session_file, take_last_error, write_last_error,
     SessionInfo, StateContext,
 };
 use crate::time_util::{now_unix, parse_iso8601_utc_to_unix};
 
 const SYNCHRONIZE: u32 = 0x0010_0000;
+pub struct ControlLock(OwnedHandle);
+
+impl Drop for ControlLock {
+    fn drop(&mut self) {
+        unsafe {
+            ReleaseMutex(self.0.raw());
+        }
+    }
+}
+
+pub fn acquire_control_lock(ctx: &StateContext) -> Result<ControlLock, String> {
+    let ctrl_w = to_wide(&object_name("ctrl", ctx));
+    let handle =
+        OwnedHandle::new(unsafe { CreateMutexW(null(), 0, ctrl_w.as_ptr()) }).ok_or_else(|| {
+            format!("CreateMutexW(ctrl) failed (Win32 error {})", unsafe {
+                GetLastError()
+            })
+        })?;
+    let wait = unsafe { WaitForSingleObject(handle.raw(), 10_000) };
+    if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
+        Ok(ControlLock(handle))
+    } else if wait == WAIT_TIMEOUT {
+        Err("timed out waiting for another antidorm command to finish".to_string())
+    } else {
+        Err(format!(
+            "WaitForSingleObject(ctrl) failed (Win32 error {})",
+            unsafe { GetLastError() }
+        ))
+    }
+}
 
 struct OwnedHandle(HANDLE);
 
@@ -313,7 +343,7 @@ pub fn stop_worker(ctx: &StateContext) -> Result<bool, String> {
     }
 }
 
-pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String> {
+pub fn start_worker(ctx: &StateContext, req: &SpawnRequest, replace: bool) -> Result<(), String> {
     ctx.ensure_dir()?;
     let _ = std::fs::remove_file(ctx.last_error_path());
 
@@ -365,11 +395,15 @@ pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String
     if req.away {
         args.push("--away".to_string());
     }
+    if replace {
+        args.push("--replace".to_string());
+    }
 
     let proc_h = spawn_detached_process(&exe, &args)?;
 
     let handles = [ready_h.raw(), proc_h.raw()];
-    let wait = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, 5_000) };
+    let wait_ms = if replace { 8_000 } else { 5_000 };
+    let wait = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, wait_ms) };
 
     if wait == WAIT_OBJECT_0 {
         Ok(())
@@ -378,7 +412,9 @@ pub fn start_worker(ctx: &StateContext, req: &SpawnRequest) -> Result<(), String
             .unwrap_or_else(|| "background worker exited before confirming power hold".to_string());
         Err(detail)
     } else if wait == WAIT_TIMEOUT {
-        let _ = stop_worker(ctx);
+        unsafe {
+            TerminateProcess(proc_h.raw(), 1);
+        }
         Err("timed out waiting for background worker handshake".to_string())
     } else {
         Err(format!(
@@ -497,6 +533,12 @@ pub fn run_worker(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String> {
 }
 
 fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String> {
+    if let Some(dl) = args.deadline_unix {
+        if dl <= now_unix() {
+            return Err("session deadline has already passed".to_string());
+        }
+    }
+
     let mutex_w = to_wide(&object_name("mutex", ctx));
     let mutex_h = OwnedHandle::new(unsafe { CreateMutexW(null(), 0, mutex_w.as_ptr()) })
         .ok_or_else(|| {
@@ -505,12 +547,7 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
             })
         })?;
 
-    let acquire = unsafe { WaitForSingleObject(mutex_h.raw(), 0) };
-    if acquire != WAIT_OBJECT_0 && acquire != WAIT_ABANDONED {
-        return Err("another antidorm worker is already running".to_string());
-    }
-
-    // Ensure mutex is released on every exit path.
+    // Declared first so the mutex is always released last on every exit path.
     struct MutexReleaseGuard(HANDLE);
     impl Drop for MutexReleaseGuard {
         fn drop(&mut self) {
@@ -519,7 +556,15 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
             }
         }
     }
-    let _mutex_release = MutexReleaseGuard(mutex_h.raw());
+    let mut _mutex_release: Option<MutexReleaseGuard> = None;
+
+    if !args.replace {
+        let acquire = unsafe { WaitForSingleObject(mutex_h.raw(), 0) };
+        if acquire != WAIT_OBJECT_0 && acquire != WAIT_ABANDONED {
+            return Err("another antidorm worker is already running".to_string());
+        }
+        _mutex_release = Some(MutexReleaseGuard(mutex_h.raw()));
+    }
 
     let stop_w = to_wide(&object_name("stop", ctx));
     let stop_h = OwnedHandle::new(unsafe { CreateEventW(null(), 1, 0, stop_w.as_ptr()) })
@@ -528,8 +573,10 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
                 GetLastError()
             })
         })?;
-    unsafe {
-        ResetEvent(stop_h.raw());
+    if !args.replace {
+        unsafe {
+            ResetEvent(stop_h.raw());
+        }
     }
 
     let watch_h = if let Some(pid) = args.watch_pid {
@@ -557,16 +604,15 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
     super::check_power(args.ac_only)?;
     let hold = PowerHold::acquire(args.display, args.away)?;
 
+    // CreateEventW leaves an existing event's state unchanged, so opening this
+    // before handoff does not disturb the previous worker's held signal.
     let held_w = to_wide(&object_name("held", ctx));
-    let held_h = OwnedHandle::new(unsafe { CreateEventW(null(), 1, 1, held_w.as_ptr()) })
+    let held_h = OwnedHandle::new(unsafe { CreateEventW(null(), 1, 0, held_w.as_ptr()) })
         .ok_or_else(|| {
             format!("CreateEventW(held) failed (Win32 error {})", unsafe {
                 GetLastError()
             })
         })?;
-    unsafe {
-        SetEvent(held_h.raw());
-    }
 
     let my_pid = std::process::id();
     let info = SessionInfo {
@@ -580,7 +626,24 @@ fn run_worker_inner(ctx: &StateContext, args: &WorkerArgs) -> Result<(), String>
         ac_only: args.ac_only,
         requests: hold.requests_csv(),
     };
-    write_session_atomic(ctx, &info)?;
+
+    publish_session(ctx, &info, args.replace, || {
+        // The old worker owns this event until it releases the mutex.
+        if unsafe { SetEvent(stop_h.raw()) } == 0 {
+            return Err("could not signal previous worker".into());
+        }
+        match unsafe { WaitForSingleObject(mutex_h.raw(), 4_000) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => {
+                _mutex_release = Some(MutexReleaseGuard(mutex_h.raw()));
+                Ok(())
+            }
+            _ => Err("worker handoff failed; check antidorm status".into()),
+        }
+    })?;
+    unsafe {
+        ResetEvent(stop_h.raw());
+        SetEvent(held_h.raw());
+    }
 
     // Signal handshake completion to the parent CLI process.
     let ready_w = to_wide(&args.ready_token);

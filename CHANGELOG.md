@@ -4,7 +4,7 @@
 
 - Added: `extend`, `doctor`, `status --short`, `status --json` and `is-active`.
 - Added: `--ac-only` for background sessions and optional time limits for foreground sleep requests.
-- Fixed: incomplete records no longer turn a mode change into an indefinite session. Updates check storage first and report when a failed replacement stopped the previous session.
+- Fixed: incomplete records no longer turn a mode change into an indefinite session. Concurrent updates are serialized, and a failed request or session write no longer stops the current worker.
 - Clarified: Modern Standby timing, manual sleep and the difference between a running worker and OS enforcement.
 
 ## [0.1.1]
