@@ -23,7 +23,7 @@ Windows 11’deki [bir ölçümde](docs/benchmarks.md) boşta çalışan arka pl
 
 ## Kurulum
 
-> **Sürüm notu:** Aşağıdaki betikler son yayımlanan sürümü kurar. 0.1.1’de `extend`, `doctor`, `is-active`, `status --short`, `status --json`, `--ac-only` ve ön plan komutları için süre sınırı veya etkin koruma sayısı yok. Bu dalı denemek için `cargo build --release --locked` ile derle ve `target/release` içindeki dosyayı çalıştır.
+> **0.1.1’den mi geçiyorsun?** Kurulu sürümü `antidorm version` ile kontrol et. Aşağıdaki betikler son yayımlanan sürümü kurar. [0.2.0’da neler değişti?](https://github.com/ahseyg/antidorm/releases/tag/v0.2.0)
 
 **Betik çalıştırmadan kullanmak için** [Releases](https://github.com/ahseyg/antidorm/releases) sayfasından sistemine uygun dosyayı seç. SHA-256 değerini yanındaki `.sha256` dosyasıyla karşılaştır. Windows’ta `Get-FileHash` kullanabilirsin. Dosyanın adını `antidorm.exe` yapıp bulunduğu klasörden `./antidorm.exe 2h` çalıştırabilirsin. Kurulum gerekmez.
 

@@ -23,7 +23,7 @@ On Windows 11 the idle worker used **1.10–1.19 MiB of private memory** in [one
 
 ## Install
 
-> **Version note:** The installers below fetch the latest release. Version 0.1.1 does not include `extend`, `doctor`, `is-active`, `status --short`, `status --json`, `--ac-only` or timed foreground commands and foreground counts. To try these from this checkout, run `cargo build --release --locked` and use the executable in `target/release`.
+> **Upgrading from 0.1.1?** Run `antidorm version` to check your installation. The installers below fetch the latest release. [What changed in 0.2.0](https://github.com/ahseyg/antidorm/releases/tag/v0.2.0)
 
 **Prefer a portable download?** Open [Releases](https://github.com/ahseyg/antidorm/releases), pick your platform and compare its SHA-256 with the matching `.sha256` file. On Windows, use `Get-FileHash` on the downloaded file. Rename the Windows binary to `antidorm.exe` and run `./antidorm.exe 2h` from that folder. No installer required.
 
