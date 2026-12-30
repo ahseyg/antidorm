@@ -854,7 +854,8 @@ fn foreground_holds_show_count_in_human_status_only_and_ignore_off() {
         #[cfg(windows)]
         let args = vec!["--", "cmd", "/D", "/C", &script];
         #[cfg(unix)]
-        let args = vec!["--", "sh", "-c", "read line", marker];
+        // Closing stdin is the test's release signal. POSIX read returns 1 on EOF.
+        let args = vec!["--", "sh", "-c", "read line; exit 0", marker];
 
         Command::new(bin_path())
             .args(&args)
